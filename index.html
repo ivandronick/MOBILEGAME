@@ -20,7 +20,7 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background: #070b14;
+      background: #060a14;
       font-family: 'Courier New', monospace;
       color: #d8e8ff;
       touch-action: none;
@@ -68,13 +68,13 @@
     }
     #btn-tp:active { background: #3b6fb0; }
 
-    /* Подсказка по центру снизу */
+    /* Подсказка */
     #hint-bar {
       position: fixed;
       top: max(env(safe-area-inset-top, 10px), 10px);
       left: 50%;
       transform: translateX(-50%);
-      background: rgba(5, 10, 20, 0.72);
+      background: rgba(5, 10, 20, 0.8);
       border: 1px solid #4a6b99;
       padding: 4px 10px;
       font-size: 11px;
@@ -311,7 +311,7 @@
   <!-- Меню подключения -->
   <div id="lobby">
     <h1>WINTER DRIVE 98</h1>
-    <p>PS1 ONLINE • V4 (CABIN &amp; CARS)</p>
+    <p>PS1 ONLINE • V5 (ATMOSPHERE)</p>
     <div class="panel">
       <select id="server-select">
         <option value="wss://broker.hivemq.com:8884/mqtt">СЕРВЕР 1 (HiveMQ — быстрый)</option>
@@ -363,14 +363,14 @@
 
   <script>
     // ==========================================
-    // 1. НАСТРОЙКА PS1-СЦЕНЫ THREE.JS
+    // 1. НАСТРОЙКА PS1-СЦЕНЫ И ДИНАМИЧЕСКОГО ОСВЕЩЕНИЯ
     // ==========================================
     const scene = new THREE.Scene();
-    const FOG_COLOR = 0x0a111f;
+    const FOG_COLOR = 0x09101d;
     scene.background = new THREE.Color(FOG_COLOR);
-    scene.fog = new THREE.FogExp2(FOG_COLOR, 0.022);
+    scene.fog = new THREE.FogExp2(FOG_COLOR, 0.020);
 
-    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 145);
+    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 160);
     camera.rotation.order = 'YXZ';
 
     const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
@@ -385,38 +385,114 @@
     window.addEventListener('resize', updateResolution);
     document.body.appendChild(renderer.domElement);
 
-    scene.add(new THREE.AmbientLight(0x41587d, 0.72));
-    const moonLight = new THREE.DirectionalLight(0x90b4e8, 0.48);
-    moonLight.position.set(25, 48, 18);
+    scene.add(new THREE.AmbientLight(0x3a5075, 0.68));
+    const moonLight = new THREE.DirectionalLight(0x8eb3e8, 0.44);
+    moonLight.position.set(28, 52, 22);
     scene.add(moonLight);
 
-    // ==========================================
-    // 2. ИЗВИЛИСТАЯ ЗИМНЯЯ ТРАССА И КОЛЛАЙДЕРЫ
-    // ==========================================
-    const ROAD_START_Z = 3;
-    const ROAD_END_Z = -2400;
-    const ROAD_HALF_WIDTH = 5.6;
+    // Тусклая зимняя луна в небе (движется с игроком, чтобы всегда висеть вдали)
+    const moonDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(7.5, 10),
+      new THREE.MeshBasicMaterial({ color: 0xcfe0f8, fog: false })
+    );
+    scene.add(moonDisc);
 
-    // Прямой старт у домика, затем плавный переход в извилистую зимнюю дорогу
-    function roadCenterX(z) {
-      if (z >= -20) return 0;
-      const s = -20 - z;
-      const t = Math.min(1, s / 70);
-      const blend = t * t * (3 - 2 * t);
-      const curve =
-        Math.sin(s * 0.013) * 32 +
-        Math.sin(s * 0.031) * 14 +
-        Math.cos(s * 0.0065) * 26 - 26;
-      return blend * curve;
+    // Хелпер для пиксельных PS1-вывесок (CanvasTexture)
+    function makeSignTexture(lines, opts = {}) {
+      const w = opts.w || 256;
+      const h = opts.h || 96;
+      const cv = document.createElement('canvas');
+      cv.width = w;
+      cv.height = h;
+      const ctx = cv.getContext('2d');
+      ctx.fillStyle = opts.bg || '#10242c';
+      ctx.fillRect(0, 0, w, h);
+      if (opts.border) {
+        ctx.strokeStyle = opts.border;
+        ctx.lineWidth = opts.borderWidth || 6;
+        ctx.strokeRect(4, 4, w - 8, h - 8);
+      }
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const step = h / (lines.length + 0.5);
+      lines.forEach((line, i) => {
+        ctx.fillStyle = (opts.lineColors && opts.lineColors[i]) || opts.fg || '#ffe8b6';
+        ctx.font = 'bold ' + ((opts.fontSizes && opts.fontSizes[i]) || Math.floor(step * 0.68)) + 'px Courier New, monospace';
+        ctx.fillText(line, w / 2, step * (i + 0.75));
+      });
+      const tex = new THREE.CanvasTexture(cv);
+      tex.magFilter = THREE.NearestFilter;
+      tex.minFilter = THREE.NearestFilter;
+      return tex;
     }
 
-    function roadTangent(z) {
-      const x1 = roadCenterX(z + 0.5);
-      const x2 = roadCenterX(z - 0.5);
-      const dx = x2 - x1;
-      const dz = -1;
-      const len = Math.hypot(dx, dz);
-      return { tx: dx / len, tz: dz / len, rx: -dz / len, rz: dx / len };
+    // Пул динамических источников света (обслуживает фонари, крыльцо и заправку без лагов на iPhone)
+    const envLightSources = []; // { x, y, z, color, intensity, distance }
+    const envLightPool = [];
+    for (let i = 0; i < 4; i++) {
+      const pl = new THREE.PointLight(0xffb85c, 0, 26);
+      pl.position.set(0, -100, 0);
+      scene.add(pl);
+      envLightPool.push(pl);
+    }
+    function registerEnvLight(x, y, z, color, intensity, distance) {
+      envLightSources.push({ x, y, z, color, intensity, distance });
+    }
+
+    // Пространственная сетка для сверхбыстрых коллизий (O(1) в каждом кадре)
+    const CELL_SIZE = 18;
+    const circleGrid = new Map();
+    const boxColliders = []; // { minX, maxX, minZ, maxZ }
+
+    function addCircleCollider(x, z, r) {
+      const obj = { x, z, r };
+      const cx = Math.floor(x / CELL_SIZE);
+      const cz = Math.floor(z / CELL_SIZE);
+      const key = cx + ',' + cz;
+      let list = circleGrid.get(key);
+      if (!list) { list = []; circleGrid.set(key, list); }
+      list.push(obj);
+    }
+
+    function queryCircleColliders(x, z) {
+      const cx = Math.floor(x / CELL_SIZE);
+      const cz = Math.floor(z / CELL_SIZE);
+      const out = [];
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dz = -1; dz <= 1; dz++) {
+          const list = circleGrid.get((cx + dx) + ',' + (cz + dz));
+          if (list) {
+            for (let i = 0; i < list.length; i++) out.push(list[i]);
+          }
+        }
+      }
+      return out;
+    }
+
+    function localToWorld(gx, gz, rotY, lx, lz) {
+      const c = Math.cos(rotY);
+      const s = Math.sin(rotY);
+      return {
+        x: gx + lx * c + lz * s,
+        z: gz - lx * s + lz * c
+      };
+    }
+
+    function addRotatedBoxCollider(gx, gz, rotY, lx, lz, w, d) {
+      const hw = w * 0.5;
+      const hd = d * 0.5;
+      const pts = [
+        localToWorld(gx, gz, rotY, lx - hw, lz - hd),
+        localToWorld(gx, gz, rotY, lx + hw, lz - hd),
+        localToWorld(gx, gz, rotY, lx + hw, lz + hd),
+        localToWorld(gx, gz, rotY, lx - hw, lz + hd)
+      ];
+      boxColliders.push({
+        minX: Math.min(pts[0].x, pts[1].x, pts[2].x, pts[3].x),
+        maxX: Math.max(pts[0].x, pts[1].x, pts[2].x, pts[3].x),
+        minZ: Math.min(pts[0].z, pts[1].z, pts[2].z, pts[3].z),
+        maxZ: Math.max(pts[0].z, pts[1].z, pts[2].z, pts[3].z)
+      });
     }
 
     function mulberry32(seed) {
@@ -429,55 +505,137 @@
     }
     const rand = mulberry32(1998);
 
-    // Массивы коллайдеров мира
-    const treeColliders = []; // { x, z, r }
-    const boxColliders = [];  // { minX, maxX, minZ, maxZ }
+    // ==========================================
+    // 2. СПЛАЙНОВАЯ ТРАССА С ПОВОРОТАМИ > 90 ГРАДУСОВ (2.25 КМ)
+    // ==========================================
+    const ROAD_HALF_WIDTH = 5.6;
 
-    // Снежная земля
-    const groundMat = new THREE.MeshLambertMaterial({ color: 0xb7cbe0, flatShading: true });
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(650, 3200), groundMat);
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.set(0, 0, -1150);
-    scene.add(ground);
+    // Контрольные точки трассы: прямой старт, 3 разворота > 90°, прямая на 1.00 км под АЗС
+    const ROAD_WAYPOINTS = [
+      new THREE.Vector3(   0, 0,    6),
+      new THREE.Vector3(   0, 0,  -18),
+      new THREE.Vector3(   0, 0,  -55),
+      new THREE.Vector3(  35, 0, -115),
+      new THREE.Vector3( 105, 0, -135),
+      new THREE.Vector3( 150, 0, -100), // Разворот > 120° на юго-восток
+      new THREE.Vector3( 170, 0,  -50), // Почти юг (~155° от старта)
+      new THREE.Vector3( 220, 0,  -42), // Крутой левый поворот > 100°
+      new THREE.Vector3( 248, 0,  -98),
+      new THREE.Vector3( 225, 0, -195), // Район 1-го поваленного дерева
+      new THREE.Vector3( 145, 0, -255),
+      new THREE.Vector3( 110, 0, -340),
+      new THREE.Vector3( 150, 0, -425),
+      new THREE.Vector3( 185, 0, -505), // Выход на прямую к заправке
+      new THREE.Vector3( 185, 0, -585), // Прямая у 1.00 км
+      new THREE.Vector3( 185, 0, -675), // Прямая после заправки
+      new THREE.Vector3( 185, 0, -745),
+      new THREE.Vector3( 140, 0, -820),
+      new THREE.Vector3(  60, 0, -830),
+      new THREE.Vector3(  12, 0, -775), // 2-й крутой поворот > 125° на юго-запад
+      new THREE.Vector3( -40, 0, -805), // Обратная шпилька > 105°
+      new THREE.Vector3( -58, 0, -905), // Район 2-го поваленного дерева
+      new THREE.Vector3( -15, 0, -995),
+      new THREE.Vector3(  75, 0,-1030),
+      new THREE.Vector3( 112, 0,-1115),
+      new THREE.Vector3(  65, 0,-1200),
+      new THREE.Vector3( -25, 0,-1210),
+      new THREE.Vector3( -72, 0,-1155), // 3-й поворот > 120°
+      new THREE.Vector3(-130, 0,-1195),
+      new THREE.Vector3(-140, 0,-1310)
+    ];
 
-    // Строим дорогу и обочины едиными бесшовными лентами (отличный FPS на iPhone)
-    function buildRoadRibbon(halfWidth, yPos, colorHex, zStart, zEnd, step, dashed = false) {
-      const positions = [];
-      for (let z = zStart; z > zEnd; z -= step) {
-        if (dashed && Math.floor(Math.abs(z) / step) % 2 === 1) continue;
-        const z1 = z;
-        const z2 = Math.max(zEnd, z - step);
-        const x1 = roadCenterX(z1);
-        const x2 = roadCenterX(z2);
-        const t1 = roadTangent(z1);
-        const t2 = roadTangent(z2);
+    const roadCurve = new THREE.CatmullRomCurve3(ROAD_WAYPOINTS, false, 'catmullrom', 0.45);
+    const ROAD_TOTAL_LEN = roadCurve.getLength();
+    const ROAD_STEP = 2.5;
+    const roadSampleCount = Math.floor(ROAD_TOTAL_LEN / ROAD_STEP);
+    const rawPts = roadCurve.getSpacedPoints(roadSampleCount);
 
-        const l1x = x1 - t1.rx * halfWidth, l1z = z1 - t1.rz * halfWidth;
-        const r1x = x1 + t1.rx * halfWidth, r1z = z1 + t1.rz * halfWidth;
-        const l2x = x2 - t2.rx * halfWidth, l2z = z2 - t2.rz * halfWidth;
-        const r2x = x2 + t2.rx * halfWidth, r2z = z2 + t2.rz * halfWidth;
+    const roadSamples = [];
+    const roadGrid = new Map();
+    const ROAD_CELL = 24;
 
-        positions.push(
-          l1x, yPos, l1z,
-          r1x, yPos, r1z,
-          l2x, yPos, l2z,
-          r1x, yPos, r1z,
-          r2x, yPos, r2z,
-          l2x, yPos, l2z
-        );
-      }
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-      geo.computeVertexNormals();
-      const mat = dashed
-        ? new THREE.MeshBasicMaterial({ color: colorHex })
-        : new THREE.MeshLambertMaterial({ color: colorHex, flatShading: true });
-      const mesh = new THREE.Mesh(geo, mat);
-      scene.add(mesh);
-      return mesh;
+    for (let i = 0; i < rawPts.length; i++) {
+      const p = rawPts[i];
+      const pPrev = rawPts[Math.max(0, i - 1)];
+      const pNext = rawPts[Math.min(rawPts.length - 1, i + 1)];
+      const dx = pNext.x - pPrev.x;
+      const dz = pNext.z - pPrev.z;
+      const len = Math.hypot(dx, dz) || 1;
+      const tx = dx / len;
+      const tz = dz / len;
+      // Правый вектор в XZ-плоскости (forward × up)
+      const rx = -tz;
+      const rz = tx;
+      const rotY = Math.atan2(-tx, -tz);
+      const s = (i / roadSampleCount) * ROAD_TOTAL_LEN;
+
+      const sample = { i, x: p.x, z: p.z, tx, tz, rx, rz, rotY, s };
+      roadSamples.push(sample);
+
+      const gx = Math.floor(p.x / ROAD_CELL);
+      const gz = Math.floor(p.z / ROAD_CELL);
+      const key = gx + ',' + gz;
+      let list = roadGrid.get(key);
+      if (!list) { list = []; roadGrid.set(key, list); }
+      list.push(sample);
     }
 
-    // Расчищенная площадка у старта домика
+    function getRoadSampleAtDist(distMeters) {
+      const clamped = Math.max(0, Math.min(ROAD_TOTAL_LEN, distMeters));
+      const idx = Math.round((clamped / ROAD_TOTAL_LEN) * (roadSamples.length - 1));
+      return roadSamples[idx];
+    }
+
+    function minDistToRoad(x, z) {
+      const gx = Math.floor(x / ROAD_CELL);
+      const gz = Math.floor(z / ROAD_CELL);
+      let bestSq = Infinity;
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dz = -1; dz <= 1; dz++) {
+          const list = roadGrid.get((gx + dx) + ',' + (gz + dz));
+          if (!list) continue;
+          for (let i = 0; i < list.length; i++) {
+            const ddx = x - list[i].x;
+            const ddz = z - list[i].z;
+            const dSq = ddx * ddx + ddz * ddz;
+            if (dSq < bestSq) bestSq = dSq;
+          }
+        }
+      }
+      return Math.sqrt(bestSq);
+    }
+
+    function findNearestRoadSample(x, z, hintIdx = -1) {
+      let bestIdx = 0;
+      let bestSq = Infinity;
+      if (hintIdx >= 0) {
+        const start = Math.max(0, hintIdx - 40);
+        const end = Math.min(roadSamples.length - 1, hintIdx + 40);
+        for (let i = start; i <= end; i++) {
+          const dx = x - roadSamples[i].x;
+          const dz = z - roadSamples[i].z;
+          const dSq = dx * dx + dz * dz;
+          if (dSq < bestSq) { bestSq = dSq; bestIdx = i; }
+        }
+        if (bestSq < 900) return roadSamples[bestIdx];
+      }
+      for (let i = 0; i < roadSamples.length; i += 2) {
+        const dx = x - roadSamples[i].x;
+        const dz = z - roadSamples[i].z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < bestSq) { bestSq = dSq; bestIdx = i; }
+      }
+      return roadSamples[bestIdx];
+    }
+
+    // Снежная земля (покрывает весь сплайн с запасом)
+    const groundMat = new THREE.MeshLambertMaterial({ color: 0xb7cbe0, flatShading: true });
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(920, 2100), groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.set(50, 0, -680);
+    scene.add(ground);
+
+    // Расчищенный стартовый двор у домика
     const yard = new THREE.Mesh(
       new THREE.PlaneGeometry(18, 22),
       new THREE.MeshLambertMaterial({ color: 0x99adc4, flatShading: true })
@@ -486,43 +644,136 @@
     yard.position.set(0, 0.015, 11);
     scene.add(yard);
 
-    // Снежная обочина, асфальт и пунктирная разметка
-    buildRoadRibbon(ROAD_HALF_WIDTH + 1.5, 0.02, 0x879bb3, ROAD_START_Z, ROAD_END_Z, 5, false);
-    buildRoadRibbon(ROAD_HALF_WIDTH, 0.04, 0x262e3a, ROAD_START_Z, ROAD_END_Z, 5, false);
-    buildRoadRibbon(0.16, 0.06, 0xd4dfed, ROAD_START_Z - 2, ROAD_END_Z, 4, true);
+    // Строим бесшовное полотно дороги, обочины, разметку и сугробы по сплайну
+    function buildSplineRibbon(leftOff, rightOff, yLeft, yRight, colorHex, opts = {}) {
+      const positions = [];
+      const dashed = !!opts.dashed;
+      const skipFn = opts.skipFn || null;
+      const stepIdx = opts.stepIdx || 1;
 
-    // Светоотражающие столбики вдоль поворотов (InstancedMesh)
-    const postPositions = [];
-    for (let z = -6; z > ROAD_END_Z + 10; z -= 22) {
-      const cx = roadCenterX(z);
-      const t = roadTangent(z);
-      const edge = ROAD_HALF_WIDTH + 0.9;
-      postPositions.push({ x: cx - t.rx * edge, z: z - t.rz * edge });
-      postPositions.push({ x: cx + t.rx * edge, z: z + t.rz * edge });
+      for (let i = 0; i < roadSamples.length - stepIdx; i += stepIdx) {
+        const a = roadSamples[i];
+        const b = roadSamples[i + stepIdx];
+        if (dashed && Math.floor(a.s / 4.5) % 2 === 1) continue;
+        if (skipFn && skipFn(a)) continue;
+
+        const alx = a.x + a.rx * leftOff,  alz = a.z + a.rz * leftOff;
+        const arx = a.x + a.rx * rightOff, arz = a.z + a.rz * rightOff;
+        const blx = b.x + b.rx * leftOff,  blz = b.z + b.rz * leftOff;
+        const brx = b.x + b.rx * rightOff, brz = b.z + b.rz * rightOff;
+
+        positions.push(
+          alx, yLeft,  alz,
+          arx, yRight, arz,
+          blx, yLeft,  blz,
+          arx, yRight, arz,
+          brx, yRight, brz,
+          blx, yLeft,  blz
+        );
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.computeVertexNormals();
+      const mat = opts.basic
+        ? new THREE.MeshBasicMaterial({ color: colorHex })
+        : new THREE.MeshLambertMaterial({ color: colorHex, flatShading: true });
+      const mesh = new THREE.Mesh(geo, mat);
+      scene.add(mesh);
+      return mesh;
     }
+
+    const GAS_STATION_DIST = 1000; // Ровно 1.00 км от старта!
+    const FALLEN_TREE_SPECS = [
+      { dist: 485, side: 1 },  // 1-е дерево падает справа -> объезд слева
+      { dist: 1515, side: -1 } // 2-е дерево падает слева -> объезд справа
+    ];
+
+    // Обочина, асфальт, пунктирная линия
+    buildSplineRibbon(-(ROAD_HALF_WIDTH + 1.7), ROAD_HALF_WIDTH + 1.7, 0.02, 0.02, 0x889cb4);
+    buildSplineRibbon(-ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.04, 0.04, 0x252d39);
+    buildSplineRibbon(-0.15, 0.15, 0.06, 0.06, 0xd4dfed, { dashed: true, basic: true });
+
+    // Небольшие снежные валы (сугробы) вдоль обочин — прерываются у заправки и у мест объезда поваленных деревьев
+    buildSplineRibbon(-(ROAD_HALF_WIDTH + 3.1), -(ROAD_HALF_WIDTH + 1.6), 0.34, 0.02, 0xdce8f6, {
+      stepIdx: 2,
+      skipFn: (s) => s.s < 20 || Math.abs(s.s - FALLEN_TREE_SPECS[0].dist) < 22
+    });
+    buildSplineRibbon(ROAD_HALF_WIDTH + 1.6, ROAD_HALF_WIDTH + 3.1, 0.02, 0.34, 0xdce8f6, {
+      stepIdx: 2,
+      skipFn: (s) => s.s < 20 || Math.abs(s.s - GAS_STATION_DIST) < 34 || Math.abs(s.s - FALLEN_TREE_SPECS[1].dist) < 22
+    });
+
+    // Светоотражающие столбики и стрелки крутых поворотов (>90°)
+    const postList = [];
+    const chevronList = [];
+    for (let i = 6; i < roadSamples.length - 6; i += 8) {
+      const s = roadSamples[i];
+      if (Math.abs(s.s - GAS_STATION_DIST) < 30) continue; // Не загораживаем въезд на АЗС
+      const edge = ROAD_HALF_WIDTH + 1.05;
+      postList.push({ x: s.x - s.rx * edge, z: s.z - s.rz * edge });
+      postList.push({ x: s.x + s.rx * edge, z: s.z + s.rz * edge });
+
+      // Определяем крутой поворот по изменению угла касательной
+      const prev = roadSamples[i - 4];
+      const next = roadSamples[i + 4];
+      let dAng = next.rotY - prev.rotY;
+      while (dAng > Math.PI) dAng -= Math.PI * 2;
+      while (dAng < -Math.PI) dAng += Math.PI * 2;
+      if (Math.abs(dAng) > 0.24) {
+        const outerSide = dAng > 0 ? 1 : -1; // Внешняя сторона поворота
+        chevronList.push({
+          x: s.x + s.rx * outerSide * (ROAD_HALF_WIDTH + 1.5),
+          z: s.z + s.rz * outerSide * (ROAD_HALF_WIDTH + 1.5),
+          rotY: s.rotY,
+          dirLeft: dAng > 0
+        });
+      }
+    }
+
+    const dummy = new THREE.Object3D();
     const postBodyIM = new THREE.InstancedMesh(
       new THREE.BoxGeometry(0.14, 0.95, 0.14),
       new THREE.MeshLambertMaterial({ color: 0xc8d4e0, flatShading: true }),
-      postPositions.length
+      postList.length
     );
     const postTipIM = new THREE.InstancedMesh(
       new THREE.BoxGeometry(0.16, 0.16, 0.16),
       new THREE.MeshBasicMaterial({ color: 0xff6b35 }),
-      postPositions.length
+      postList.length
     );
-    const dummy = new THREE.Object3D();
-    postPositions.forEach((pt, i) => {
+    postBodyIM.frustumCulled = false;
+    postTipIM.frustumCulled = false;
+    postList.forEach((pt, idx) => {
       dummy.position.set(pt.x, 0.47, pt.z);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
-      postBodyIM.setMatrixAt(i, dummy.matrix);
-
+      postBodyIM.setMatrixAt(idx, dummy.matrix);
       dummy.position.set(pt.x, 0.85, pt.z);
       dummy.updateMatrix();
-      postTipIM.setMatrixAt(i, dummy.matrix);
+      postTipIM.setMatrixAt(idx, dummy.matrix);
     });
     scene.add(postBodyIM, postTipIM);
+
+    // Знаки крутого поворота (красно-белые шевроны) на внешней стороне шпилек
+    const chevTexL = makeSignTexture(['<<<'], { w: 128, h: 64, bg: '#d62828', fg: '#ffffff', border: '#ffffff', fontSizes: [44] });
+    const chevTexR = makeSignTexture(['>>>'], { w: 128, h: 64, bg: '#d62828', fg: '#ffffff', border: '#ffffff', fontSizes: [44] });
+    const chevPoleMat = new THREE.MeshLambertMaterial({ color: 0x6c7582, flatShading: true });
+    chevronList.forEach((ch, idx) => {
+      if (idx % 2 === 1) return; // Ставим через один для аккуратности
+      const g = new THREE.Group();
+      g.position.set(ch.x, 0, ch.z);
+      g.rotation.y = ch.rotY;
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.8, 5), chevPoleMat);
+      pole.position.y = 0.9;
+      const board = new THREE.Mesh(
+        new THREE.BoxGeometry(1.1, 0.55, 0.08),
+        new THREE.MeshBasicMaterial({ map: ch.dirLeft ? chevTexL : chevTexR })
+      );
+      board.position.y = 1.65;
+      g.add(pole, board);
+      scene.add(g);
+    });
 
     // ==========================================
     // 3. НАЧАЛЬНЫЙ СТАРТ: ДОМИК ИЗ БРУСКОВ
@@ -539,37 +790,29 @@
       const doorMat = new THREE.MeshLambertMaterial({ color: 0x3f2615, flatShading: true });
       const chimneyMat = new THREE.MeshLambertMaterial({ color: 0x595252, flatShading: true });
 
-      const W = 5.4; // по X
-      const D = 4.6; // по Z
+      const W = 5.4;
+      const D = 4.6;
       const logH = 0.36;
       const rows = 7;
 
-      // Сруб из сложенных брусков с выступающими перерубами по углам
       const beamXGeo = new THREE.BoxGeometry(W + 0.85, logH * 0.94, 0.34);
       const beamZGeo = new THREE.BoxGeometry(0.34, logH * 0.94, D + 0.85);
 
       for (let i = 0; i < rows; i++) {
         const y = logH * 0.5 + i * logH;
         const mat = i % 2 === 0 ? logDark : logLight;
-
-        // Передняя и задняя стены (по X)
         const frontLog = new THREE.Mesh(beamXGeo, mat);
         frontLog.position.set(0, y, D / 2);
         const backLog = new THREE.Mesh(beamXGeo, mat);
         backLog.position.set(0, y, -D / 2);
-
-        // Боковые стены (по Z)
         const leftLog = new THREE.Mesh(beamZGeo, mat);
         leftLog.position.set(-W / 2, y + logH * 0.45, 0);
         const rightLog = new THREE.Mesh(beamZGeo, mat);
         rightLog.position.set(W / 2, y + logH * 0.45, 0);
-
         cabin.add(frontLog, backLog, leftLog, rightLog);
       }
 
       const wallTop = rows * logH + 0.15;
-
-      // Фронтоны (треугольные торцы крыши по X)
       for (let step = 0; step < 4; step++) {
         const wStep = W - step * 1.15;
         const yStep = wallTop + step * 0.36;
@@ -580,7 +823,6 @@
         cabin.add(g1, g2);
       }
 
-      // Двускатная крыша + толстый слой снега
       const slopeLen = 3.6;
       const slopeGeo = new THREE.BoxGeometry(slopeLen, 0.22, D + 1.4);
       const snowSlopeGeo = new THREE.BoxGeometry(slopeLen + 0.12, 0.16, D + 1.5);
@@ -598,22 +840,18 @@
       const rightSnow = new THREE.Mesh(snowSlopeGeo, snowMat);
       rightSnow.position.set(1.46, wallTop + 0.87, 0);
       rightSnow.rotation.z = -0.52;
-
       cabin.add(leftRoof, leftSnow, rightRoof, rightSnow);
 
-      // Печная труба
       const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.5, 0.65), chimneyMat);
       chimney.position.set(-1.1, wallTop + 1.55, -0.8);
       cabin.add(chimney);
 
-      // Дверь на правой стене (смотрит на стартовую площадку и дорогу) + деревянное крыльцо
       const door = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.85, 0.95), doorMat);
       door.position.set(W / 2 + 0.16, 0.95, 0.3);
       const porch = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.24, 1.9), logLight);
       porch.position.set(W / 2 + 0.6, 0.12, 0.3);
       cabin.add(door, porch);
 
-      // Теплые светящиеся окна с перекладинами
       function makeWindow(x, y, z, rotY) {
         const wg = new THREE.Group();
         const pane = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.85, 0.12), windowGlow);
@@ -624,22 +862,17 @@
         wg.rotation.y = rotY;
         cabin.add(wg);
       }
-      makeWindow(0, 1.45, D / 2 + 0.15, 0);          // Окно в сторону спавна
-      makeWindow(0, 1.45, -D / 2 - 0.15, 0);         // Окно на дорогу
-      makeWindow(W / 2 + 0.15, 1.45, -1.15, Math.PI / 2); // Окно рядом с дверью
+      makeWindow(0, 1.45, D / 2 + 0.15, 0);
+      makeWindow(0, 1.45, -D / 2 - 0.15, 0);
+      makeWindow(W / 2 + 0.15, 1.45, -1.15, Math.PI / 2);
 
-      // Фонарь над дверью и теплый свет на снег
       const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.28, 0.24), windowGlow);
       lantern.position.set(W / 2 + 0.35, 2.2, 0.3);
       cabin.add(lantern);
 
-      const porchLight = new THREE.PointLight(0xffb85c, 2.1, 20);
-      porchLight.position.set(W / 2 + 1.5, 2.3, 0.5);
-      cabin.add(porchLight);
-
+      registerEnvLight(cx + W / 2 + 1.5, 2.3, cz + 0.5, 0xffb85c, 2.1, 22);
       scene.add(cabin);
 
-      // Регистрируем AABB-коллайдер домика (с учетом выступающих брусков)
       boxColliders.push({
         minX: cx - W / 2 - 0.45,
         maxX: cx + W / 2 + 0.55,
@@ -648,84 +881,644 @@
       });
     }
 
-    // Ставим домик из брусков на старте (слева-впереди спавна, сразу перед дорогой)
     buildLogCabin(-5.2, 9.2);
 
     // ==========================================
-    // 4. ЛЕС (INSTANCED MESH + КОЛЛАЙДЕРЫ СТВОЛОВ)
+    // 4. ЗАПРАВКА «АЗС-98» ЧЕРЕЗ 1 КМ (ЗАКРЫТЫЙ МАГАЗИНЧИК + 2 КОЛОНКИ)
     // ==========================================
-    const treeTransforms = [];
-    for (let z = 34; z > ROAD_END_Z; z -= 4.5) {
-      const cx = roadCenterX(z);
-      for (let side of [-1, 1]) {
-        if (rand() < 0.32) continue;
-        const offset = ROAD_HALF_WIDTH + 3.4 + rand() * 22;
-        const tx = cx + side * offset;
-        const tz = z + (rand() - 0.5) * 3.5;
+    const gasSample = getRoadSampleAtDist(GAS_STATION_DIST);
+    const gasStationCenter = { x: gasSample.x, z: gasSample.z, rotY: gasSample.rotY };
 
-        // Не ставим деревья в стартовом дворе и вокруг домика
-        if (tz > -2 && tz < 25 && Math.abs(tx) < 13.5) continue;
-        // Проверяем, что дерево не попало на соседний изгиб дороги
-        if (Math.abs(tx - roadCenterX(tz)) < ROAD_HALF_WIDTH + 2.4) continue;
+    function buildGasStation(sample) {
+      const gs = new THREE.Group();
+      const gx = sample.x;
+      const gz = sample.z;
+      const rot = sample.rotY;
+      gs.position.set(gx, 0, gz);
+      gs.rotation.y = rot;
 
-        const scale = 0.75 + rand() * 0.95;
-        treeTransforms.push({ x: tx, z: tz, scale, rotY: rand() * Math.PI * 2 });
-        treeColliders.push({ x: tx, z: tz, r: 0.48 * scale });
+      const apronMat = new THREE.MeshLambertMaterial({ color: 0x303845, flatShading: true });
+      const concreteMat = new THREE.MeshLambertMaterial({ color: 0x8994a3, flatShading: true });
+      const wallMat = new THREE.MeshLambertMaterial({ color: 0xc2ccd6, flatShading: true });
+      const wallLowerMat = new THREE.MeshLambertMaterial({ color: 0x4b5c6b, flatShading: true });
+      const tealMat = new THREE.MeshLambertMaterial({ color: 0x1a535c, flatShading: true });
+      const orangeMat = new THREE.MeshLambertMaterial({ color: 0xe66f28, flatShading: true });
+      const darkMetal = new THREE.MeshLambertMaterial({ color: 0x20252e, flatShading: true });
+      const snowMat = new THREE.MeshLambertMaterial({ color: 0xe2eefc, flatShading: true });
+      const tubeGlow = new THREE.MeshBasicMaterial({ color: 0xfff5db });
+
+      // 1) Асфальтовая площадка заправки справа от трассы (с плавными заездами)
+      const mainLot = new THREE.Mesh(new THREE.PlaneGeometry(23.5, 44), apronMat);
+      mainLot.rotation.x = -Math.PI / 2;
+      mainLot.position.set(16.8, 0.032, 0);
+      gs.add(mainLot);
+
+      // Жёлтая разметка на подъезде к колонкам
+      const laneMarkMat = new THREE.MeshBasicMaterial({ color: 0xd9a74a });
+      for (const lz of [-6.5, 0, 6.5]) {
+        const line = new THREE.Mesh(new THREE.PlaneGeometry(8.5, 0.16), laneMarkMat);
+        line.rotation.x = -Math.PI / 2;
+        line.position.set(13.5, 0.05, lz);
+        gs.add(line);
+      }
+
+      // 2) Навес над колонками (x = 13.5, z = 0)
+      const canopyRoof = new THREE.Mesh(new THREE.BoxGeometry(10.6, 0.55, 16.0), tealMat);
+      canopyRoof.position.set(13.5, 4.45, 0);
+      const canopyStripe = new THREE.Mesh(new THREE.BoxGeometry(10.74, 0.22, 16.14), orangeMat);
+      canopyStripe.position.set(13.5, 4.30, 0);
+      const canopySnow = new THREE.Mesh(new THREE.BoxGeometry(10.7, 0.18, 16.1), snowMat);
+      canopySnow.position.set(13.5, 4.82, 0);
+      const canopyUnderside = new THREE.Mesh(new THREE.BoxGeometry(10.2, 0.08, 15.6), wallMat);
+      canopyUnderside.position.set(13.5, 4.16, 0);
+      gs.add(canopyRoof, canopyStripe, canopySnow, canopyUnderside);
+
+      // Светящиеся лампы под навесом
+      for (const lz of [-4.5, 0, 4.5]) {
+        const lamp1 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.08, 0.35), tubeGlow);
+        lamp1.position.set(11.3, 4.10, lz);
+        const lamp2 = lamp1.clone();
+        lamp2.position.x = 15.7;
+        gs.add(lamp1, lamp2);
+      }
+
+      // 2 мощные опоры навеса на островках
+      for (const pz of [-6.0, 6.0]) {
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.55, 4.2, 0.55), tealMat);
+        pillar.position.set(13.5, 2.1, pz);
+        const base = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.35, 0.85), concreteMat);
+        base.position.set(13.5, 0.175, pz);
+        gs.add(pillar, base);
+        addRotatedBoxCollider(gx, gz, rot, 13.5, pz, 0.9, 0.9);
+      }
+
+      // 3) 2 ДЕТАЛЬНЫЕ КОЛОНКИ на бетонных островках
+      const pumpWhite = new THREE.MeshLambertMaterial({ color: 0xe6ecf2, flatShading: true });
+      const pumpScreen = new THREE.MeshBasicMaterial({ color: 0x38e089 });
+      const pumpBadge = new THREE.MeshBasicMaterial({ color: 0xffa630 });
+      const bollardMat = new THREE.MeshLambertMaterial({ color: 0xe6b830, flatShading: true });
+
+      function makeFuelPump(lz, numLabel) {
+        const pg = new THREE.Group();
+        pg.position.set(13.5, 0, lz);
+
+        // Бетонный островок + защитные столбики
+        const island = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.18, 3.2), concreteMat);
+        island.position.y = 0.09;
+        pg.add(island);
+        for (const bz of [-1.35, 1.35]) {
+          const b1 = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.72, 6), bollardMat);
+          b1.position.set(-0.65, 0.36, bz);
+          const b2 = b1.clone();
+          b2.position.x = 0.65;
+          pg.add(b1, b2);
+        }
+
+        // Корпус колонки
+        const base = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.75, 0.68), tealMat);
+        base.position.y = 0.55;
+        const mid = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.82, 0.60), pumpWhite);
+        mid.position.y = 1.32;
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.22, 0.72), orangeMat);
+        cap.position.y = 1.82;
+        pg.add(base, mid, cap);
+
+        // Светящиеся табло с обеих сторон
+        const dispL = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.22), pumpScreen);
+        dispL.position.set(-0.415, 1.44, 0);
+        dispL.rotation.y = -Math.PI / 2;
+        const dispR = dispL.clone();
+        dispR.position.x = 0.415;
+        dispR.rotation.y = Math.PI / 2;
+
+        const gradeL = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.12), pumpBadge);
+        gradeL.position.set(-0.415, 1.16, 0);
+        gradeL.rotation.y = -Math.PI / 2;
+        const gradeR = gradeL.clone();
+        gradeR.position.x = 0.415;
+        gradeR.rotation.y = Math.PI / 2;
+        pg.add(dispL, dispR, gradeL, gradeR);
+
+        // Пистолет и изогнутый черный шланг сбоку
+        const hoseTop = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.75, 5), darkMetal);
+        hoseTop.position.set(0, 1.38, 0.44);
+        hoseTop.rotation.x = 0.25;
+        const hoseBot = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.65, 5), darkMetal);
+        hoseBot.position.set(0, 0.82, 0.48);
+        hoseBot.rotation.x = -0.22;
+        const nozzle = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.22, 0.14), darkMetal);
+        nozzle.position.set(0, 1.35, 0.34);
+        pg.add(hoseTop, hoseBot, nozzle);
+
+        // Табличка с номером колонки
+        const numTex = makeSignTexture([numLabel], { w: 64, h: 64, bg: '#10242c', fg: '#ffffff', fontSizes: [42] });
+        const numPlate = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.06), new THREE.MeshBasicMaterial({ map: numTex }));
+        numPlate.position.set(0, 2.22, 0);
+        pg.add(numPlate);
+
+        gs.add(pg);
+        addRotatedBoxCollider(gx, gz, rot, 13.5, lz, 1.8, 3.2);
+      }
+
+      makeFuelPump(-2.8, '1');
+      makeFuelPump( 2.8, '2');
+
+      // 4) НЕБОЛЬШОЙ ЗАКРЫТЫЙ МАГАЗИНЧИК (x = 23.2, z = 0)
+      const shopX = 23.2;
+      const shopW = 6.4;
+      const shopD = 12.2;
+      const shopH = 3.5;
+
+      const shopBase = new THREE.Mesh(new THREE.BoxGeometry(shopW, 1.1, shopD), wallLowerMat);
+      shopBase.position.set(shopX, 0.55, 0);
+      const shopUpper = new THREE.Mesh(new THREE.BoxGeometry(shopW, shopH - 1.1, shopD), wallMat);
+      shopUpper.position.set(shopX, 1.1 + (shopH - 1.1) / 2, 0);
+      const shopRoof = new THREE.Mesh(new THREE.BoxGeometry(shopW + 0.9, 0.36, shopD + 0.9), tealMat);
+      shopRoof.position.set(shopX - 0.15, shopH + 0.18, 0);
+      const shopSnow = new THREE.Mesh(new THREE.BoxGeometry(shopW + 0.95, 0.18, shopD + 0.95), snowMat);
+      shopSnow.position.set(shopX - 0.15, shopH + 0.45, 0);
+      const acUnit = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.75, 1.4), darkMetal);
+      acUnit.position.set(shopX + 0.6, shopH + 0.85, -3.0);
+      gs.add(shopBase, shopUpper, shopRoof, shopSnow, acUnit);
+
+      // Светящаяся вывеска на крыше магазина «АЗС-98 • МАГАЗИН»
+      const shopSignTex = makeSignTexture(['АЗС-98', 'МАГАЗИН 24Ч'], {
+        w: 256, h: 96, bg: '#10353d', fg: '#ffe7a0', border: '#e66f28', lineColors: ['#ffffff', '#ffba52'], fontSizes: [34, 24]
+      });
+      const shopSign = new THREE.Mesh(
+        new THREE.BoxGeometry(0.24, 1.15, 5.4),
+        new THREE.MeshBasicMaterial({ map: shopSignTex })
+      );
+      shopSign.position.set(shopX - shopW / 2 - 0.25, shopH + 0.85, 0);
+      gs.add(shopSign);
+
+      // Витрины магазина (темное стекло с тусклым холодным светом холодильников внутри)
+      const shopFrontX = shopX - shopW / 2 - 0.04;
+      const glassDark = new THREE.MeshBasicMaterial({ color: 0x162938 });
+      const fridgeGlow = new THREE.MeshBasicMaterial({ color: 0x2a546e });
+      for (const wz of [-3.6, 3.6]) {
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.75, 3.2), darkMetal);
+        frame.position.set(shopFrontX, 1.78, wz);
+        const pane = new THREE.Mesh(new THREE.BoxGeometry(0.15, 1.55, 2.95), glassDark);
+        pane.position.set(shopFrontX - 0.01, 1.78, wz);
+        const innerGlow = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.2), fridgeGlow);
+        innerGlow.position.set(shopFrontX - 0.09, 1.78, wz + (wz < 0 ? 0.5 : -0.5));
+        innerGlow.rotation.y = -Math.PI / 2;
+        gs.add(frame, pane, innerGlow);
+      }
+
+      // Закрытая дверь с металлической решеткой и горящей красной табличкой «ЗАКРЫТО»
+      const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.3, 1.6), darkMetal);
+      doorFrame.position.set(shopFrontX, 1.15, 0);
+      const doorGlass = new THREE.Mesh(new THREE.BoxGeometry(0.19, 2.05, 1.32), glassDark);
+      doorGlass.position.set(shopFrontX - 0.01, 1.15, 0);
+      gs.add(doorFrame, doorGlass);
+
+      // Вертикальные и горизонтальные прутья решётки (показывают, что магазин закрыт)
+      for (let gzBar = -0.55; gzBar <= 0.56; gzBar += 0.275) {
+        const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.05, 0.04), darkMetal);
+        vBar.position.set(shopFrontX - 0.13, 1.15, gzBar);
+        gs.add(vBar);
+      }
+      for (const gyBar of [0.55, 1.15, 1.75]) {
+        const hBar = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 1.32), darkMetal);
+        hBar.position.set(shopFrontX - 0.13, gyBar, 0);
+        gs.add(hBar);
+      }
+
+      // Неоновая табличка «ЗАКРЫТО» на двери
+      const closedTex = makeSignTexture(['ЗАКРЫТО'], {
+        w: 160, h: 64, bg: '#26080b', fg: '#ff4444', border: '#ff3333', fontSizes: [30]
+      });
+      const closedSign = new THREE.Mesh(
+        new THREE.BoxGeometry(0.06, 0.34, 0.92),
+        new THREE.MeshBasicMaterial({ map: closedTex })
+      );
+      closedSign.position.set(shopFrontX - 0.17, 1.52, 0);
+      gs.add(closedSign);
+
+      // Фонарь над входом + урна + бочки сбоку
+      const doorLamp = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.45), tubeGlow);
+      doorLamp.position.set(shopFrontX - 0.22, 2.55, 0);
+      const trashBin = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.2, 0.65, 6), tealMat);
+      trashBin.position.set(shopFrontX - 0.65, 0.32, 1.35);
+      gs.add(doorLamp, trashBin);
+
+      addRotatedBoxCollider(gx, gz, rot, shopX, 0, shopW + 0.3, shopD + 0.3);
+
+      // 5) Придорожная стела с ценами (заметна издалека в тумане!)
+      const totemX = 8.4;
+      const totemZ = 18.0;
+      const totemBody = new THREE.Mesh(new THREE.BoxGeometry(0.55, 5.2, 1.9), tealMat);
+      totemBody.position.set(totemX, 2.6, totemZ);
+      const totemTex = makeSignTexture(['АЗС 98', '92  4.20', '95  4.80', 'ДТ  3.60'], {
+        w: 160, h: 256, bg: '#0c1d24', border: '#e66f28',
+        lineColors: ['#ffffff', '#ffbe42', '#ffbe42', '#70e090'], fontSizes: [34, 28, 28, 28]
+      });
+      const totemFaceMat = new THREE.MeshBasicMaterial({ map: totemTex });
+      const totemF = new THREE.Mesh(new THREE.PlaneGeometry(1.65, 3.3), totemFaceMat);
+      totemF.position.set(totemX, 3.1, totemZ + 0.96);
+      // Поворачиваем стелу чуть боком, чтобы ее было видно прямо с дороги при подъезде
+      const totemGroup = new THREE.Group();
+      totemGroup.position.set(totemX, 0, totemZ);
+      totemGroup.rotation.y = Math.PI / 2;
+      totemBody.position.set(0, 2.6, 0);
+      const tFace1 = new THREE.Mesh(new THREE.PlaneGeometry(1.65, 3.3), totemFaceMat);
+      tFace1.position.set(0.29, 3.1, 0);
+      tFace1.rotation.y = Math.PI / 2;
+      const tFace2 = tFace1.clone();
+      tFace2.position.x = -0.29;
+      tFace2.rotation.y = -Math.PI / 2;
+      const totemTopGlow = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.35, 1.98), orangeMat);
+      totemTopGlow.position.set(0, 5.25, 0);
+      totemGroup.add(totemBody, tFace1, tFace2, totemTopGlow);
+      gs.add(totemGroup);
+      addCircleCollider(
+        localToWorld(gx, gz, rot, totemX, totemZ).x,
+        localToWorld(gx, gz, rot, totemX, totemZ).z,
+        0.95
+      );
+
+      // Регистрируем тёплый свет под навесом, у входа и у стелы в динамическом пуле
+      const l1 = localToWorld(gx, gz, rot, 13.5, -2.5);
+      const l2 = localToWorld(gx, gz, rot, 13.5,  3.5);
+      const l3 = localToWorld(gx, gz, rot, shopFrontX - 1.2, 0);
+      const l4 = localToWorld(gx, gz, rot, totemX - 0.5, totemZ);
+      registerEnvLight(l1.x, 3.8, l1.z, 0xfff0cc, 2.3, 28);
+      registerEnvLight(l2.x, 3.8, l2.z, 0xfff0cc, 2.3, 28);
+      registerEnvLight(l3.x, 2.6, l3.z, 0xff9b66, 1.4, 16);
+      registerEnvLight(l4.x, 4.5, l4.z, 0xffaa44, 1.5, 20);
+
+      scene.add(gs);
+    }
+
+    buildGasStation(gasSample);
+
+    // ==========================================
+    // 5. ПОВАЛЕННЫЕ ДЕРЕВЬЯ (2 ШТ., ОБЪЕЗЖАЕМЫЕ, С КОЛЛИЗИЕЙ)
+    // ==========================================
+    const fallenClearZones = []; // Зоны объезда, где не растут стоячие деревья
+
+    function buildFallenTree(spec) {
+      const s = getRoadSampleAtDist(spec.dist);
+      const side = spec.side; // +1: упало справа (объезд слева), -1: упало слева (объезд справа)
+      const grp = new THREE.Group();
+      grp.position.set(s.x, 0, s.z);
+      grp.rotation.y = s.rotY;
+
+      const barkMat = new THREE.MeshLambertMaterial({ color: 0x452d1d, flatShading: true });
+      const woodCutMat = new THREE.MeshLambertMaterial({ color: 0xb58e63, flatShading: true });
+      const pineMat = new THREE.MeshLambertMaterial({ color: 0x1b3a2f, flatShading: true });
+      const snowMat = new THREE.MeshLambertMaterial({ color: 0xdce8f7, flatShading: true });
+
+      // Сломанный пень на обочине
+      const stumpX = side * 6.5;
+      const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.52, 1.25, 6), barkMat);
+      stump.position.set(stumpX, 0.62, 0.4);
+      const stumpCut = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.08, 6), woodCutMat);
+      stumpCut.position.set(stumpX, 1.25, 0.4);
+      grp.add(stump, stumpCut);
+
+      // Поваленный ствол тянется от x = side*6.2 до x = -side*1.3 (перекрывает свою полосу и середину)
+      // Встречная полоса и обочина (~4.8 м шириной) свободны для объезда!
+      const startX = side * 6.2;
+      const startZ = 0.25;
+      const endX = -side * 1.25;
+      const endZ = -0.95;
+      const midX = (startX + endX) * 0.5;
+      const midZ = (startZ + endZ) * 0.5;
+      const trunkLen = Math.hypot(endX - startX, endZ - startZ);
+      const trunkYaw = Math.atan2(endZ - startZ, endX - startX);
+
+      const logPivot = new THREE.Group();
+      logPivot.position.set(midX, 0.44, midZ);
+      logPivot.rotation.y = -trunkYaw;
+
+      const fallenLog = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.40, trunkLen, 6), barkMat);
+      fallenLog.rotation.z = Math.PI / 2;
+      const logSnow = new THREE.Mesh(new THREE.BoxGeometry(trunkLen * 0.85, 0.14, 0.44), snowMat);
+      logSnow.position.set(0, 0.28, 0);
+      logPivot.add(fallenLog, logSnow);
+
+      // Заснеженные ветки и сломанная крона у верхушки
+      for (const offset of [trunkLen * 0.18, trunkLen * 0.36, trunkLen * 0.48]) {
+        const bough = new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.7, 5), pineMat);
+        bough.position.set(offset * (-side), 0.18, (offset % 2 === 0 ? 0.35 : -0.35));
+        bough.rotation.z = side * 1.3;
+        const bSnow = new THREE.Mesh(new THREE.ConeGeometry(0.7, 1.1, 5), snowMat);
+        bSnow.position.set(offset * (-side), 0.48, (offset % 2 === 0 ? 0.3 : -0.3));
+        bSnow.rotation.z = side * 1.3;
+        logPivot.add(bough, bSnow);
+      }
+
+      grp.add(logPivot);
+      scene.add(grp);
+
+      // Коллайдеры вдоль пня и всего поваленного ствола (оставляя проезд на противоположной стороне)
+      const stW = localToWorld(s.x, s.z, s.rotY, stumpX, 0.4);
+      addCircleCollider(stW.x, stW.z, 0.65);
+
+      const steps = 8;
+      for (let k = 0; k <= steps; k++) {
+        const t = k / steps;
+        const lx = startX + (endX - startX) * t;
+        const lz = startZ + (endZ - startZ) * t;
+        const w = localToWorld(s.x, s.z, s.rotY, lx, lz);
+        addCircleCollider(w.x, w.z, 0.48);
+      }
+
+      // Расчищаем стоячие деревья в зоне объезда
+      fallenClearZones.push({ x: s.x, z: s.z, r: 15 });
+    }
+
+    FALLEN_TREE_SPECS.forEach(buildFallenTree);
+
+    // ==========================================
+    // 6. РЕДКИЕ УЛИЧНЫЕ ФОНАРИ У ОБОЧИНЫ
+    // ==========================================
+    const LAMP_DISTANCES = [
+      45, 155, 265, 370, 520, 670, 820, 945,
+      1060, 1190, 1340, 1445, 1610, 1760, 1920, 2080, 2210
+    ];
+
+    const poleMat = new THREE.MeshLambertMaterial({ color: 0x4d5460, flatShading: true });
+    const hoodLampMat = new THREE.MeshLambertMaterial({ color: 0x22262e, flatShading: true });
+    const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffd98a });
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0xffb85c,
+      transparent: true,
+      opacity: 0.10,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending
+    });
+
+    const poleGeo = new THREE.CylinderGeometry(0.08, 0.14, 6.4, 6);
+    const armGeo = new THREE.CylinderGeometry(0.05, 0.06, 2.0, 5);
+    const lampHoodGeo = new THREE.BoxGeometry(0.55, 0.14, 0.34);
+    const bulbGeo = new THREE.BoxGeometry(0.38, 0.12, 0.22);
+    const beamGeo = new THREE.ConeGeometry(2.8, 5.8, 7, 1, true);
+
+    LAMP_DISTANCES.forEach((dist, idx) => {
+      if (dist > ROAD_TOTAL_LEN - 25) return;
+      const s = getRoadSampleAtDist(dist);
+      const side = idx % 2 === 0 ? 1 : -1;
+      const lx = side * (ROAD_HALF_WIDTH + 1.55);
+
+      const lamp = new THREE.Group();
+      const wBase = localToWorld(s.x, s.z, s.rotY, lx, 0);
+      lamp.position.set(wBase.x, 0, wBase.z);
+      lamp.rotation.y = s.rotY;
+
+      const pole = new THREE.Mesh(poleGeo, poleMat);
+      pole.position.y = 3.2;
+
+      const arm = new THREE.Mesh(armGeo, poleMat);
+      arm.position.set(-side * 0.85, 6.35, 0);
+      arm.rotation.z = side * 1.28;
+
+      const headX = -side * 1.65;
+      const hood = new THREE.Mesh(lampHoodGeo, hoodLampMat);
+      hood.position.set(headX, 6.62, 0);
+      const bulb = new THREE.Mesh(bulbGeo, bulbMat);
+      bulb.position.set(headX, 6.53, 0);
+
+      // Тёплый световой конус в зимнем тумане
+      const beam = new THREE.Mesh(beamGeo, beamMat);
+      beam.position.set(headX, 3.6, 0);
+
+      lamp.add(pole, arm, hood, bulb, beam);
+      scene.add(lamp);
+
+      addCircleCollider(wBase.x, wBase.z, 0.25);
+
+      const lightPos = localToWorld(s.x, s.z, s.rotY, lx + headX, 0);
+      registerEnvLight(lightPos.x, 5.8, lightPos.z, 0xffb347, 1.9, 25);
+    });
+
+    // ==========================================
+    // 7. ЛЕС: 3 ПРОРАБОТАННЫЕ ВАРИАЦИИ ДЕРЕВЬЕВ (INSTANCED MESH)
+    // ==========================================
+    const spruceList = []; // Вариация 1: 3-ярусная заснеженная ель
+    const pineList = [];   // Вариация 2: высокая северная сосна
+    const birchList = [];  // Вариация 3: зимняя береза в инее
+
+    function isClearForTree(tx, tz) {
+      // Стартовый двор и домик
+      if (tz > -3 && tz < 25 && Math.abs(tx) < 14) return false;
+      // Вся дорога и обочины (проверка по сетке сплайна)
+      if (minDistToRoad(tx, tz) < ROAD_HALF_WIDTH + 3.1) return false;
+      // Площадка заправки на 1.00 км
+      if (Math.hypot(tx - (gasSample.x + 16), tz - gasSample.z) < 28) return false;
+      // Зоны объезда поваленных деревьев
+      for (let i = 0; i < fallenClearZones.length; i++) {
+        const zc = fallenClearZones[i];
+        if (Math.hypot(tx - zc.x, tz - zc.z) < zc.r) return false;
+      }
+      return true;
+    }
+
+    for (let i = 2; i < roadSamples.length - 2; i += 2) {
+      const s = roadSamples[i];
+      for (const side of [-1, 1]) {
+        if (rand() < 0.22) continue;
+        const offset = ROAD_HALF_WIDTH + 4.0 + rand() * 24;
+        const tx = s.x + s.rx * side * offset + (rand() - 0.5) * 4;
+        const tz = s.z + s.rz * side * offset + (rand() - 0.5) * 4;
+
+        if (!isClearForTree(tx, tz)) continue;
+
+        const rType = rand();
+        const rotY = rand() * Math.PI * 2;
+        if (rType < 0.46) {
+          const scale = 0.8 + rand() * 0.85;
+          spruceList.push({ x: tx, z: tz, scale, rotY });
+          addCircleCollider(tx, tz, 0.46 * scale);
+        } else if (rType < 0.78) {
+          const scale = 0.85 + rand() * 0.75;
+          pineList.push({ x: tx, z: tz, scale, rotY });
+          addCircleCollider(tx, tz, 0.42 * scale);
+        } else {
+          const scale = 0.8 + rand() * 0.65;
+          birchList.push({ x: tx, z: tz, scale, rotY });
+          addCircleCollider(tx, tz, 0.34 * scale);
+        }
       }
     }
 
-    const trunkIM = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.24, 0.36, 2.3, 5),
-      new THREE.MeshLambertMaterial({ color: 0x3b281c, flatShading: true }),
-      treeTransforms.length
-    );
-    const cone1IM = new THREE.InstancedMesh(
-      new THREE.ConeGeometry(2.15, 4.4, 5),
-      new THREE.MeshLambertMaterial({ color: 0x1c3a30, flatShading: true }),
-      treeTransforms.length
-    );
-    const cone2IM = new THREE.InstancedMesh(
-      new THREE.ConeGeometry(1.48, 3.1, 5),
-      new THREE.MeshLambertMaterial({ color: 0xdbe9f7, flatShading: true }),
-      treeTransforms.length
-    );
+    // --- Вариация 1: Пышная 3-ярусная ель со снежными шапками ---
+    {
+      const n = spruceList.length;
+      const trunkM = new THREE.MeshLambertMaterial({ color: 0x3b261a, flatShading: true });
+      const leafM  = new THREE.MeshLambertMaterial({ color: 0x19382d, flatShading: true });
+      const snowM  = new THREE.MeshLambertMaterial({ color: 0xdbe8f7, flatShading: true });
 
-    treeTransforms.forEach((t, i) => {
-      dummy.rotation.set(0, t.rotY, 0);
-      dummy.scale.setScalar(t.scale);
+      const parts = [
+        { im: new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18, 0.34, 2.2, 5), trunkM, n), y: 1.1, rOff: 0 },
+        { im: new THREE.InstancedMesh(new THREE.ConeGeometry(2.3, 2.6, 6), leafM, n), y: 2.7, rOff: 0 },
+        { im: new THREE.InstancedMesh(new THREE.ConeGeometry(1.95, 1.3, 6), snowM, n), y: 3.35, rOff: 0 },
+        { im: new THREE.InstancedMesh(new THREE.ConeGeometry(1.75, 2.3, 6), leafM, n), y: 4.3, rOff: 0.5 },
+        { im: new THREE.InstancedMesh(new THREE.ConeGeometry(1.45, 1.15, 6), snowM, n), y: 4.9, rOff: 0.5 },
+        { im: new THREE.InstancedMesh(new THREE.ConeGeometry(1.15, 2.0, 6), leafM, n), y: 5.8, rOff: 1.0 },
+        { im: new THREE.InstancedMesh(new THREE.ConeGeometry(0.95, 1.35, 6), snowM, n), y: 6.25, rOff: 1.0 }
+      ];
+      parts.forEach(p => { p.im.frustumCulled = false; scene.add(p.im); });
 
-      dummy.position.set(t.x, 1.15 * t.scale, t.z);
-      dummy.updateMatrix();
-      trunkIM.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(t.x, 3.55 * t.scale, t.z);
-      dummy.updateMatrix();
-      cone1IM.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(t.x, 5.3 * t.scale, t.z);
-      dummy.updateMatrix();
-      cone2IM.setMatrixAt(i, dummy.matrix);
-    });
-    scene.add(trunkIM, cone1IM, cone2IM);
-
-    // Падающий снег
-    const snowCount = 520;
-    const snowGeo = new THREE.BufferGeometry();
-    const snowPos = new Float32Array(snowCount * 3);
-    for (let i = 0; i < snowCount; i++) {
-      snowPos[i * 3] = (Math.random() - 0.5) * 44;
-      snowPos[i * 3 + 1] = Math.random() * 16;
-      snowPos[i * 3 + 2] = (Math.random() - 0.5) * 44;
+      spruceList.forEach((t, i) => {
+        dummy.scale.setScalar(t.scale);
+        for (const p of parts) {
+          dummy.position.set(t.x, p.y * t.scale, t.z);
+          dummy.rotation.set(0, t.rotY + p.rOff, 0);
+          dummy.updateMatrix();
+          p.im.setMatrixAt(i, dummy.matrix);
+        }
+      });
     }
-    snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
-    const snowSystem = new THREE.Points(
-      snowGeo,
-      new THREE.PointsMaterial({ color: 0xffffff, size: 0.16, transparent: true, opacity: 0.85 })
-    );
-    scene.add(snowSystem);
+
+    // --- Вариация 2: Высокая северная сосна с поднятой кроной ---
+    {
+      const n = pineList.length;
+      const trunkM = new THREE.MeshLambertMaterial({ color: 0x5c3824, flatShading: true });
+      const leafM  = new THREE.MeshLambertMaterial({ color: 0x204233, flatShading: true });
+      const snowM  = new THREE.MeshLambertMaterial({ color: 0xd9e7f5, flatShading: true });
+
+      const trunkIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.15, 0.32, 6.2, 5), trunkM, n);
+      const crown1IM = new THREE.InstancedMesh(new THREE.ConeGeometry(2.2, 1.6, 6), leafM, n);
+      const snow1IM  = new THREE.InstancedMesh(new THREE.ConeGeometry(2.0, 0.9, 6), snowM, n);
+      const crown2IM = new THREE.InstancedMesh(new THREE.ConeGeometry(1.6, 1.5, 6), leafM, n);
+      const snow2IM  = new THREE.InstancedMesh(new THREE.ConeGeometry(1.45, 0.85, 6), snowM, n);
+      const stubIM   = new THREE.InstancedMesh(new THREE.BoxGeometry(1.1, 0.12, 0.12), trunkM, n);
+
+      [trunkIM, crown1IM, snow1IM, crown2IM, snow2IM, stubIM].forEach(im => {
+        im.frustumCulled = false;
+        scene.add(im);
+      });
+
+      pineList.forEach((t, i) => {
+        const s = t.scale;
+        dummy.scale.setScalar(s);
+
+        dummy.position.set(t.x, 3.1 * s, t.z);
+        dummy.rotation.set(0, t.rotY, 0);
+        dummy.updateMatrix();
+        trunkIM.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(t.x + Math.cos(t.rotY) * 0.45 * s, 3.6 * s, t.z - Math.sin(t.rotY) * 0.45 * s);
+        dummy.rotation.set(0, t.rotY, 0.35);
+        dummy.updateMatrix();
+        stubIM.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(t.x + Math.sin(t.rotY) * 0.25 * s, 5.4 * s, t.z + Math.cos(t.rotY) * 0.25 * s);
+        dummy.rotation.set(0, t.rotY, 0);
+        dummy.updateMatrix();
+        crown1IM.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(t.x + Math.sin(t.rotY) * 0.25 * s, 5.85 * s, t.z + Math.cos(t.rotY) * 0.25 * s);
+        dummy.updateMatrix();
+        snow1IM.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(t.x - Math.sin(t.rotY) * 0.2 * s, 6.7 * s, t.z - Math.cos(t.rotY) * 0.2 * s);
+        dummy.rotation.set(0, t.rotY + 0.7, 0);
+        dummy.updateMatrix();
+        crown2IM.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(t.x - Math.sin(t.rotY) * 0.2 * s, 7.12 * s, t.z - Math.cos(t.rotY) * 0.2 * s);
+        dummy.updateMatrix();
+        snow2IM.setMatrixAt(i, dummy.matrix);
+      });
+    }
+
+    // --- Вариация 3: Зимняя береза с темными полосами и заиндевелыми ветками ---
+    {
+      const n = birchList.length;
+      const whiteBark = new THREE.MeshLambertMaterial({ color: 0xd8dfe8, flatShading: true });
+      const darkStripe = new THREE.MeshLambertMaterial({ color: 0x262b33, flatShading: true });
+      const frostCanopy = new THREE.MeshLambertMaterial({ color: 0xc2d4e8, flatShading: true });
+
+      const trunkIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.24, 5.2, 5), whiteBark, n);
+      const band1IM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.21, 0.22, 0.28, 5), darkStripe, n);
+      const band2IM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.17, 0.18, 0.24, 5), darkStripe, n);
+      const br1IM   = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.06, 0.10, 2.2, 5), whiteBark, n);
+      const br2IM   = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.05, 0.09, 2.0, 5), whiteBark, n);
+      const top1IM  = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1.15, 0), frostCanopy, n);
+      const top2IM  = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.95, 0), frostCanopy, n);
+
+      [trunkIM, band1IM, band2IM, br1IM, br2IM, top1IM, top2IM].forEach(im => {
+        im.frustumCulled = false;
+        scene.add(im);
+      });
+
+      birchList.forEach((t, i) => {
+        const s = t.scale;
+        const c = Math.cos(t.rotY), sn = Math.sin(t.rotY);
+        dummy.scale.setScalar(s);
+
+        dummy.position.set(t.x, 2.6 * s, t.z);
+        dummy.rotation.set(0, t.rotY, 0.04);
+        dummy.updateMatrix();
+        trunkIM.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(t.x, 1.3 * s, t.z);
+        dummy.rotation.set(0, t.rotY, 0.04);
+        dummy.updateMatrix();
+        band1IM.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(t.x, 2.8 * s, t.z);
+        dummy.updateMatrix();
+        band2IM.setMatrixAt(i, dummy.matrix);
+
+        // Две расходящиеся белые ветки
+        dummy.position.set(t.x + c * 0.55 * s, 4.4 * s, t.z - sn * 0.55 * s);
+        dummy.rotation.set(0, t.rotY, -0.52);
+        dummy.updateMatrix();
+        br1IM.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(t.x - c * 0.5 * s, 4.8 * s, t.z + sn * 0.5 * s);
+        dummy.rotation.set(0, t.rotY, 0.48);
+        dummy.updateMatrix();
+        br2IM.setMatrixAt(i, dummy.matrix);
+
+        // Иней на кроне
+        dummy.position.set(t.x + c * 0.95 * s, 5.4 * s, t.z - sn * 0.95 * s);
+        dummy.rotation.set(0.3, t.rotY, 0.2);
+        dummy.updateMatrix();
+        top1IM.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(t.x - c * 0.85 * s, 5.8 * s, t.z + sn * 0.85 * s);
+        dummy.rotation.set(-0.2, t.rotY + 1, 0.4);
+        dummy.updateMatrix();
+        top2IM.setMatrixAt(i, dummy.matrix);
+      });
+    }
 
     // ==========================================
-    // 5. ПРОСТАЯ PS1-МОДЕЛЬ ПЕРСОНАЖА
+    // 8. УЛУЧШЕННЫЙ ДВУХСЛОЙНЫЙ СНЕГ С ПОРЫВАМИ ВЕТРА
+    // ==========================================
+    function createSnowLayer(count, spread, height, size, opacity) {
+      const geo = new THREE.BufferGeometry();
+      const pos = new Float32Array(count * 3);
+      const phase = new Float32Array(count);
+      for (let i = 0; i < count; i++) {
+        pos[i * 3] = (Math.random() - 0.5) * spread;
+        pos[i * 3 + 1] = Math.random() * height;
+        pos[i * 3 + 2] = (Math.random() - 0.5) * spread;
+        phase[i] = Math.random() * Math.PI * 2;
+      }
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      const pts = new THREE.Points(
+        geo,
+        new THREE.PointsMaterial({ color: 0xeaf4ff, size, transparent: true, opacity })
+      );
+      pts.frustumCulled = false;
+      scene.add(pts);
+      return { pts, pos, phase, count, spread, height };
+    }
+
+    const snowNear = createSnowLayer(460, 34, 14, 0.19, 0.92); // Крупные хлопья вблизи
+    const snowFar  = createSnowLayer(420, 68, 22, 0.12, 0.52); // Мелкая метель вдали
+
+    // ==========================================
+    // 9. ПРОСТАЯ PS1-МОДЕЛЬ ПЕРСОНАЖА
     // ==========================================
     const jacketColors = [0x3b6e8c, 0xa84339, 0x4b7a4f, 0x8f6b32];
 
@@ -737,7 +1530,6 @@
       const hatMat = new THREE.MeshLambertMaterial({ color: 0x1e2229, flatShading: true });
       const scarfMat = new THREE.MeshLambertMaterial({ color: 0xb83333, flatShading: true });
 
-      // Ноги (пивоты в тазу для анимации ходьбы)
       const legGeo = new THREE.BoxGeometry(0.18, 0.72, 0.2);
       const leftLegPivot = new THREE.Group();
       leftLegPivot.position.set(-0.13, 0.72, 0);
@@ -751,13 +1543,11 @@
       rightLeg.position.y = -0.36;
       rightLegPivot.add(rightLeg);
 
-      // Куртка и шарф
       const torso = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.62, 0.28), jacketMat);
       torso.position.y = 1.04;
       const scarf = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.1, 0.3), scarfMat);
       scarf.position.y = 1.38;
 
-      // Руки
       const armGeo = new THREE.BoxGeometry(0.14, 0.56, 0.16);
       const leftArmPivot = new THREE.Group();
       leftArmPivot.position.set(-0.32, 1.3, 0);
@@ -771,7 +1561,6 @@
       rightArm.position.y = -0.26;
       rightArmPivot.add(rightArm);
 
-      // Голова и зимняя шапка
       const head = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.28), skinMat);
       head.position.y = 1.56;
       const hat = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.14, 0.31), hatMat);
@@ -782,7 +1571,7 @@
     }
 
     // ==========================================
-    // 6. ДЕТАЛИЗИРОВАННЫЕ МАШИНЫ (3 ШТ. НА СТАРТЕ) + САЛОН
+    // 10. ДЕТАЛИЗИРОВАННЫЕ МАШИНЫ (3 ШТ. НА СТАРТЕ) + САЛОН
     // ==========================================
     const CAR_CONFIGS = [
       { name: 'ВИШНЕВАЯ 2107', color: 0x6e1b22, x: -2.8, z: -4.5, isSUV: false },
@@ -809,17 +1598,14 @@
       const cabinZ = cfg.isSUV ? 0.25 : 0.18;
       const cabinLen = cfg.isSUV ? 2.15 : 1.85;
 
-      // Нижняя часть кузова (капот, борта, багажник — остается видимой и из салона)
       const lowerBody = new THREE.Mesh(new THREE.BoxGeometry(1.82, bodyH, 4.15), paintMat);
       lowerBody.position.set(0, bodyY, 0);
       group.add(lowerBody);
 
-      // Рельеф капота (виден через лобовое)
       const hoodRidge = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.06, 1.25), paintMat);
       hoodRidge.position.set(0, bodyY + bodyH / 2 + 0.02, -1.35);
       group.add(hoodRidge);
 
-      // Решетка радиатора и бамперы
       const grille = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.24, 0.08), darkTrimMat);
       grille.position.set(0, bodyY + 0.04, -2.08);
       const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.16, 0.22), bumperMat);
@@ -831,7 +1617,6 @@
       exhaust.position.set(-0.55, 0.26, 2.18);
       group.add(grille, frontBumper, rearBumper, exhaust);
 
-      // Номерные знаки
       const plateMat = new THREE.MeshBasicMaterial({ color: 0xdce4ed });
       const plateF = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.12, 0.04), plateMat);
       plateF.position.set(0, 0.34, -2.25);
@@ -839,8 +1624,7 @@
       plateR.position.set(0, 0.56, 2.09);
       group.add(plateF, plateR);
 
-      // Передние фары + поворотники
-      const headMat = new THREE.MeshBasicMaterial({ color: 0x6b6758 }); // тусклые на парковке
+      const headMat = new THREE.MeshBasicMaterial({ color: 0x6b6758 });
       const headL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.08), headMat);
       headL.position.set(-0.62, bodyY + 0.06, -2.08);
       const headR = headL.clone();
@@ -852,7 +1636,6 @@
       blinkR.position.x = 0.84;
       group.add(headL, headR, blinkL, blinkR);
 
-      // Задние фонари (стоп-сигналы)
       const tailMat = new THREE.MeshBasicMaterial({ color: 0x551212 });
       const tailL = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.18, 0.08), tailMat);
       tailL.position.set(-0.62, bodyY + 0.07, 2.08);
@@ -860,7 +1643,6 @@
       tailR.position.x = 0.62;
       group.add(tailL, tailR);
 
-      // Боковые зеркала
       const mirrorGeo = new THREE.BoxGeometry(0.18, 0.12, 0.1);
       const mirrorL = new THREE.Mesh(mirrorGeo, darkTrimMat);
       mirrorL.position.set(-0.98, bodyY + bodyH / 2 + 0.14, -0.58);
@@ -868,7 +1650,6 @@
       mirrorR.position.x = 0.98;
       group.add(mirrorL, mirrorR);
 
-      // Внешняя кабина (скрывается, когда ЛОКАЛЬНЫЙ игрок садится внутрь этой машины)
       const exteriorCabin = new THREE.Group();
       const cabinTopY = bodyY + bodyH / 2;
       const cabinBox = new THREE.Mesh(new THREE.BoxGeometry(1.56, cabinH, cabinLen), glassMat);
@@ -877,7 +1658,6 @@
       roofPlate.position.set(0, cabinTopY + cabinH + 0.02, cabinZ);
       exteriorCabin.add(cabinBox, roofPlate);
 
-      // Стойки крыши
       const pillarGeo = new THREE.BoxGeometry(0.1, cabinH, 0.1);
       for (const sx of [-0.74, 0.74]) {
         for (const sz of [cabinZ - cabinLen / 2 + 0.08, cabinZ + 0.05, cabinZ + cabinLen / 2 - 0.08]) {
@@ -887,7 +1667,6 @@
         }
       }
 
-      // Багажник на крышу для Нивы
       if (cfg.isSUV) {
         const rackY = cabinTopY + cabinH + 0.14;
         const barGeo = new THREE.BoxGeometry(1.38, 0.05, 0.06);
@@ -905,7 +1684,6 @@
       }
       group.add(exteriorCabin);
 
-      // Силуэт водителя внутри (показывается, когда в машине сидит ДРУГ)
       const driverAvatar = new THREE.Group();
       const drvHead = new THREE.Mesh(
         new THREE.BoxGeometry(0.26, 0.26, 0.26),
@@ -921,7 +1699,6 @@
       driverAvatar.visible = false;
       group.add(driverAvatar);
 
-      // 4 колеса (передние в пивотах для поворота + вращение при езде)
       const wheelRadius = cfg.isSUV ? 0.36 : 0.32;
       const wheelGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.24, 9);
       wheelGeo.rotateZ(Math.PI / 2);
@@ -947,12 +1724,9 @@
         if (wc.front) frontPivots.push(pivot);
       }
 
-      // Свет фар (включается, когда в машине кто-то сидит)
       const lightNear = new THREE.PointLight(0xfff1cc, 0, 26);
       lightNear.position.set(0, 1.05, -5.8);
-      const lightFar = new THREE.PointLight(0xdceaff, 0, 44);
-      lightFar.position.set(0, 1.35, -18.5);
-      group.add(lightNear, lightFar);
+      group.add(lightNear);
 
       scene.add(group);
 
@@ -968,7 +1742,6 @@
         headMat,
         tailMat,
         lightNear,
-        lightFar,
         frontPivots,
         wheelMeshes,
         x: cfg.x,
@@ -987,19 +1760,17 @@
 
     CAR_CONFIGS.forEach((cfg, idx) => cars.push(createDetailedCar(cfg, idx)));
 
-    // Детальный салон от 1-го лица (переносится в ту машину, в которую сел игрок)
+    // Детальный салон от 1-го лица (дальний свет и подсветка приборки прикреплены к салону)
     const fpInterior = new THREE.Group();
     const intDashMat = new THREE.MeshLambertMaterial({ color: 0x1a1e26, flatShading: true });
     const intTrimMat = new THREE.MeshLambertMaterial({ color: 0x262c38, flatShading: true });
 
-    // Торпеда и козырек приборки
     const fpDash = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.34, 0.56), intDashMat);
     fpDash.position.set(0, 0.80, -0.56);
     const fpHoodCover = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.14, 0.28), intTrimMat);
     fpHoodCover.position.set(-0.36, 1.00, -0.44);
     fpInterior.add(fpDash, fpHoodCover);
 
-    // Приборная панель + живая стрелка спидометра
     const gaugeBg = new THREE.Mesh(
       new THREE.PlaneGeometry(0.48, 0.13),
       new THREE.MeshBasicMaterial({ color: 0x0b2618 })
@@ -1023,7 +1794,6 @@
     gaugeGlowStrip.rotation.x = -0.18;
     fpInterior.add(gaugeBg, speedNeedlePivot, gaugeGlowStrip);
 
-    // Ретро-магнитола и рычаг КПП
     const radioBox = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, 0.06), intTrimMat);
     radioBox.position.set(0.06, 0.86, -0.28);
     const radioScreen = new THREE.Mesh(
@@ -1038,7 +1808,6 @@
     shiftKnob.position.set(0.04, 0.83, -0.09);
     fpInterior.add(radioBox, radioScreen, shifter, shiftKnob);
 
-    // Стойки лобового, крыша и зеркало заднего вида
     const fpPillarGeo = new THREE.BoxGeometry(0.085, 0.78, 0.085);
     const fpPillarL = new THREE.Mesh(fpPillarGeo, intDashMat);
     fpPillarL.position.set(-0.77, 1.28, -0.58);
@@ -1051,7 +1820,6 @@
     rearMirror.position.set(0, 1.43, -0.46);
     fpInterior.add(fpPillarL, fpPillarR, fpRoofBar, rearMirror);
 
-    // 3-спицевый руль
     const steeringWheel = new THREE.Group();
     steeringWheel.position.set(-0.36, 0.96, -0.21);
     steeringWheel.rotation.x = -0.32;
@@ -1064,7 +1832,6 @@
     );
     fpInterior.add(steeringWheel);
 
-    // Дворники на лобовом стекле
     const wiperMat = new THREE.MeshBasicMaterial({ color: 0x0b0d12 });
     const wiperL = new THREE.Group();
     wiperL.position.set(-0.50, 0.96, -0.82);
@@ -1081,26 +1848,29 @@
     wiperR.add(wiperBladeR);
     fpInterior.add(wiperL, wiperR);
 
+    const fpLightFar = new THREE.PointLight(0xdceaff, 1.55, 46);
+    fpLightFar.position.set(0, 1.4, -19);
     const cabinGlow = new THREE.PointLight(0x38b870, 0.42, 2.0);
     cabinGlow.position.set(-0.36, 1.06, -0.18);
-    fpInterior.add(cabinGlow);
+    fpInterior.add(fpLightFar, cabinGlow);
     fpInterior.visible = false;
 
     // ==========================================
-    // 7. СОСТОЯНИЕ ИГРОКА (ПЕШКОМ ИЛИ В МАШИНЕ)
+    // 11. СОСТОЯНИЕ ИГРОКА (ПЕШКОМ ИЛИ В МАШИНЕ)
     // ==========================================
     const player = {
-      mode: 'walk', // 'walk' | 'car'
+      mode: 'walk',
       carIdx: -1,
       x: 1.4,
       z: 15.2,
-      yaw: 0.12,    // Смотрим вперед на домик и дорогу с 3 машинами
+      yaw: 0.12,
       pitch: -0.02,
       walkSpeed: 0,
-      walkPhase: 0
+      walkPhase: 0,
+      lastRoadIdx: 0,
+      visitedGasStation: false
     };
 
-    // Параметры плавной камеры вождения
     const camState = {
       roll: 0,
       pitch: 0,
@@ -1121,7 +1891,7 @@
     const hintBarEl = document.getElementById('hint-bar');
     let hintTimeout = null;
 
-    function showHint(text, ms = 2400) {
+    function showHint(text, ms = 2600) {
       hintBarEl.textContent = text;
       hintBarEl.style.display = 'block';
       clearTimeout(hintTimeout);
@@ -1134,7 +1904,6 @@
       car.headMat.color.setHex(occupied ? 0xffffcc : 0x5c584a);
       car.tailMat.color.setHex(car.braking ? 0xff2222 : (occupied ? 0x8a1515 : 0x441010));
       car.lightNear.intensity = isMine ? 2.2 : (occupied ? 1.5 : 0);
-      car.lightFar.intensity = isMine ? 1.5 : 0;
       car.driverAvatar.visible = occupied && !isMine;
     }
 
@@ -1151,7 +1920,6 @@
       car.driverId = myId;
       car.exteriorCabin.visible = false;
 
-      // Переносим салон и камеру в выбранную машину
       fpInterior.position.y = car.isSUV ? 0.08 : 0;
       fpInterior.visible = true;
       car.mesh.add(fpInterior);
@@ -1176,7 +1944,6 @@
       const car = cars[player.carIdx];
       const exitedIdx = player.carIdx;
 
-      // Ставим игрока слева от водительской двери
       const sideX = car.x - Math.cos(car.rotY) * 1.65;
       const sideZ = car.z + Math.sin(car.rotY) * 1.65;
 
@@ -1194,7 +1961,6 @@
       player.yaw = car.rotY;
       player.pitch = 0;
 
-      // Выталкиваем игрока, если дверь была вплотную к дереву/домику
       resolvePlayerCollisions();
 
       scene.add(camera);
@@ -1202,13 +1968,12 @@
       controlsWalkEl.style.display = 'flex';
       updateCarLightsVisual(car);
 
-      // Сразу фиксируем координаты припаркованной машины у друга
       sendCarPark(exitedIdx);
       sendMyState(false);
     }
 
     // ==========================================
-    // 8. СИСТЕМА КОЛЛИЗИЙ (МАШИНЫ, ДЕРЕВЬЯ, ДОМИК, ИГРОК)
+    // 12. СИСТЕМА КОЛЛИЗИЙ (МАШИНЫ, ДЕРЕВЬЯ, ПОВАЛЕННЫЕ, ФОНАРИ, АЗС, ДОМИК)
     // ==========================================
     function circleVsCirclePush(ax, az, ar, bx, bz, br) {
       const dx = ax - bx;
@@ -1238,7 +2003,6 @@
         const nz = dz / dist;
         return { px: nx * depth, pz: nz * depth, nx, nz, depth };
       }
-      // Центр попал внутрь бокса — выталкиваем через ближайшую грань
       const dLeft = cx - box.minX;
       const dRight = box.maxX - cx;
       const dMinZ = cz - box.minZ;
@@ -1275,17 +2039,17 @@
         const into = -(vx * hit.nx + vz * hit.nz);
         if (into > 0) {
           maxImpact = Math.max(maxImpact, into);
-          // Гасим скорость при столкновении, позволяя скользить вдоль препятствия
           const factor = Math.max(0.1, 1 - (into / (Math.abs(car.speed) + 0.1)) * 0.85);
           car.speed *= factor;
           if (into > 4.5) car.speed *= -0.18;
         }
       }
 
-      // 1) Деревья
+      // 1) Деревья, поваленные стволы, фонари (через быструю пространственную сетку)
+      const nearby = queryCircleColliders(car.x, car.z);
       let spheres = getCarSpheres(car);
-      for (let i = 0; i < treeColliders.length; i++) {
-        const t = treeColliders[i];
+      for (let i = 0; i < nearby.length; i++) {
+        const t = nearby[i];
         if (Math.abs(t.z - car.z) > 6 || Math.abs(t.x - car.x) > 6) continue;
         for (const sp of spheres) {
           const hit = circleVsCirclePush(sp.x, sp.z, sp.r, t.x, t.z, t.r);
@@ -1296,8 +2060,9 @@
         }
       }
 
-      // 2) Домик (AABB)
-      for (const box of boxColliders) {
+      // 2) Домик, магазин, колонки и опоры заправки (AABB)
+      for (let i = 0; i < boxColliders.length; i++) {
+        const box = boxColliders[i];
         for (const sp of spheres) {
           const hit = circleVsAABBPush(sp.x, sp.z, sp.r, box);
           if (hit) {
@@ -1307,7 +2072,7 @@
         }
       }
 
-      // 3) Другие машины (капсула против капсулы)
+      // 3) Другие машины
       for (let j = 0; j < cars.length; j++) {
         if (j === car.id) continue;
         const other = cars[j];
@@ -1331,19 +2096,16 @@
 
     function resolvePlayerCollisions() {
       const pr = 0.42;
-      // Деревья
-      for (let i = 0; i < treeColliders.length; i++) {
-        const t = treeColliders[i];
-        if (Math.abs(t.z - player.z) > 4 || Math.abs(t.x - player.x) > 4) continue;
+      const nearby = queryCircleColliders(player.x, player.z);
+      for (let i = 0; i < nearby.length; i++) {
+        const t = nearby[i];
         const hit = circleVsCirclePush(player.x, player.z, pr, t.x, t.z, t.r);
         if (hit) { player.x += hit.px; player.z += hit.pz; }
       }
-      // Домик
-      for (const box of boxColliders) {
-        const hit = circleVsAABBPush(player.x, player.z, pr, box);
+      for (let i = 0; i < boxColliders.length; i++) {
+        const hit = circleVsAABBPush(player.x, player.z, pr, boxColliders[i]);
         if (hit) { player.x += hit.px; player.z += hit.pz; }
       }
-      // Все 3 машины
       for (const car of cars) {
         if (Math.abs(car.z - player.z) > 5 || Math.abs(car.x - player.x) > 5) continue;
         for (const sp of getCarSpheres(car)) {
@@ -1354,7 +2116,7 @@
     }
 
     // ==========================================
-    // 9. УПРАВЛЕНИЕ (IPHONE МУЛЬТИТАЧ + КЛАВИАТУРА)
+    // 13. УПРАВЛЕНИЕ (IPHONE МУЛЬТИТАЧ + КЛАВИАТУРА)
     // ==========================================
     const input = {
       left: false, right: false, gas: false, brake: false,
@@ -1414,7 +2176,6 @@
       if (e.code === 'ArrowDown' || e.code === 'KeyS') { input.brake = false; input.wBack = false; }
     });
 
-    // Мультитач-обзор свайпом по экрану (не конфликтует с кнопками ходьбы/руля)
     let lookTouchId = null;
     let lastLookX = 0;
     let lastLookY = 0;
@@ -1437,7 +2198,6 @@
           const dy = t.clientY - lastLookY;
           lastLookX = t.clientX;
           lastLookY = t.clientY;
-
           if (player.mode === 'walk') {
             player.yaw -= dx * 0.0055;
             player.pitch = Math.max(-0.55, Math.min(0.55, player.pitch - dy * 0.004));
@@ -1461,10 +2221,10 @@
     renderer.domElement.addEventListener('touchcancel', endLookTouch, { passive: true });
 
     // ==========================================
-    // 10. ОНЛАЙН (MQTT OVER WSS • V4 ПЕШКОМ + 3 ОБЩИЕ МАШИНЫ)
+    // 14. ОНЛАЙН (MQTT OVER WSS • V5)
     // ==========================================
     const myId = 'p' + Math.random().toString(36).slice(2, 7);
-    const TOPIC_BASE = 'ivandronick/winterdrive98/v4/';
+    const TOPIC_BASE = 'ivandronick/winterdrive98/v5/';
     const decoder = new TextDecoder();
 
     const remotePlayers = new Map();
@@ -1490,7 +2250,6 @@
       if (player.mode === 'car' && player.carIdx >= 0) {
         const c = cars[player.carIdx];
         lastTouchedCarIdx = player.carIdx;
-        // P|id|1|carIdx|x|z|rotY|speed|angVel|brake|tp
         payload = [
           'P', myId, 1, player.carIdx,
           c.x.toFixed(2), c.z.toFixed(2), c.rotY.toFixed(3),
@@ -1499,7 +2258,6 @@
         ].join('|');
         lastBrakeSent = c.braking;
       } else {
-        // P|id|0|-1|x|z|yaw|walkSpeed|0|0|tp
         payload = [
           'P', myId, 0, -1,
           player.x.toFixed(2), player.z.toFixed(2), player.yaw.toFixed(3),
@@ -1546,7 +2304,6 @@
       for (const p of remotePlayers.values()) scene.remove(p.char.root);
       remotePlayers.clear();
 
-      // Разводим точки спавна хоста и гостя у домика
       player.x = isHost ? 1.4 : 3.2;
       player.z = 15.2;
       player.yaw = 0.12;
@@ -1591,7 +2348,6 @@
         const id = parts[1];
         if (!id || id === myId) return;
 
-        // Синхронизация припаркованной машины
         if (type === 'C' && parts.length >= 6) {
           const cIdx = parseInt(parts[2], 10);
           const cx = parseFloat(parts[3]);
@@ -1649,7 +2405,6 @@
           };
           remotePlayers.set(id, p);
           updateOnlineHUD();
-          // Новичку отправляем позицию машины, которую мы передвигали
           if (lastTouchedCarIdx >= 0 && cars[lastTouchedCarIdx].driverId === null) {
             sendCarPark(lastTouchedCarIdx);
           }
@@ -1659,7 +2414,6 @@
           p.lastSeen = now;
         }
 
-        // Если друг сменил машину или вышел — освобождаем старую
         if (p.carIdx >= 0 && (mode !== 'car' || p.carIdx !== cIdx)) {
           const oldCar = cars[p.carIdx];
           if (oldCar && oldCar.driverId === id) {
@@ -1741,7 +2495,6 @@
       netStatusEl.textContent = 'СОЛО';
     };
 
-    // Телепорт к другу (работает и пешком, и в машине)
     btnTp.onclick = () => {
       const first = remotePlayers.values().next().value;
       if (!first) return;
@@ -1774,13 +2527,60 @@
     };
 
     // ==========================================
-    // 11. ИГРОВОЙ ЦИКЛ (ФИЗИКА, ПЛАВНАЯ КАМЕРА, СЕТЬ)
+    // 15. ИГРОВОЙ ЦИКЛ (ФИЗИКА, ВЕТЕР/СНЕГ, ПУЛ СВЕТА, СЕТЬ)
     // ==========================================
     const speedEl = document.getElementById('speed-display');
     const distEl = document.getElementById('dist-display');
 
     let totalTime = 0;
     let lastTime = performance.now();
+    let lightUpdateFrame = 0;
+
+    function updateEnvLightPool(fx, fz) {
+      const scored = [];
+      for (let i = 0; i < envLightSources.length; i++) {
+        const src = envLightSources[i];
+        const dSq = (src.x - fx) * (src.x - fx) + (src.z - fz) * (src.z - fz);
+        if (dSq < 68 * 68) scored.push({ src, dSq });
+      }
+      scored.sort((a, b) => a.dSq - b.dSq);
+      for (let i = 0; i < envLightPool.length; i++) {
+        const pl = envLightPool[i];
+        if (i < scored.length) {
+          const s = scored[i].src;
+          const dist = Math.sqrt(scored[i].dSq);
+          const fade = Math.max(0, Math.min(1, 1 - (dist - 40) / 28));
+          pl.position.set(s.x, s.y, s.z);
+          pl.color.setHex(s.color);
+          pl.distance = s.distance;
+          pl.intensity = s.intensity * fade;
+        } else {
+          pl.intensity = 0;
+        }
+      }
+    }
+
+    function updateSnowLayer(layer, fx, fz, windX, windZ, fallSpeed, dt, swirlAmp) {
+      const half = layer.spread * 0.5;
+      const pos = layer.pos;
+      const ph = layer.phase;
+      for (let i = 0; i < layer.count; i++) {
+        const idx = i * 3;
+        pos[idx]     += (windX + Math.sin(totalTime * 1.6 + ph[i]) * swirlAmp) * dt;
+        pos[idx + 1] -= fallSpeed * dt;
+        pos[idx + 2] += (windZ + Math.cos(totalTime * 1.3 + ph[i]) * swirlAmp) * dt;
+
+        // Держим снежинки строго в кубе вокруг игрока
+        let rx = pos[idx] - fx;
+        let rz = pos[idx + 2] - fz;
+        if (rx > half) pos[idx] -= layer.spread;
+        else if (rx < -half) pos[idx] += layer.spread;
+        if (rz > half) pos[idx + 2] -= layer.spread;
+        else if (rz < -half) pos[idx + 2] += layer.spread;
+        if (pos[idx + 1] < 0) pos[idx + 1] += layer.height;
+      }
+      layer.pts.geometry.attributes.position.needsUpdate = true;
+    }
 
     function animate(now) {
       requestAnimationFrame(animate);
@@ -1818,7 +2618,6 @@
         player.z += vz * dt;
         resolvePlayerCollisions();
 
-        // Плавный шаг камеры пешком
         const targetBob = player.walkSpeed > 0.1 ? Math.sin(player.walkPhase) * 0.055 : 0;
         camState.bobY += (targetBob - camState.bobY) * (1 - Math.exp(-12 * dt));
 
@@ -1828,15 +2627,11 @@
         focusX = player.x;
         focusZ = player.z;
 
-        // Ищем ближайшую машину для кнопки "СЕСТЬ"
         let bestIdx = -1;
         let bestDist = 4.0;
         for (let i = 0; i < cars.length; i++) {
           const d = Math.hypot(cars[i].x - player.x, cars[i].z - player.z);
-          if (d < bestDist) {
-            bestDist = d;
-            bestIdx = i;
-          }
+          if (d < bestDist) { bestDist = d; bestIdx = i; }
         }
         if (bestIdx >= 0) {
           const c = cars[bestIdx];
@@ -1856,7 +2651,6 @@
         }
 
         speedEl.textContent = 'ПЕШКОМ';
-        distEl.textContent = (Math.max(0, -player.z) / 1000).toFixed(2) + ' КМ';
       }
 
       // ---------- РЕЖИМ: ЗА РУЛЕМ ----------
@@ -1879,37 +2673,26 @@
         if (Math.abs(car.speed) > 0.2) {
           const dir = car.speed >= 0 ? 1 : -1;
           const turnScale = Math.min(1, Math.abs(car.speed) / 5.5);
-          car.angVel = car.steerAngle * 1.38 * dir * turnScale;
+          car.angVel = car.steerAngle * 1.44 * dir * turnScale;
           car.rotY += car.angVel * dt;
         }
 
         car.x -= Math.sin(car.rotY) * car.speed * dt;
         car.z -= Math.cos(car.rotY) * car.speed * dt;
 
-        // Коллизии машины с деревьями, домиком и другими машинами
         resolveCarCollisions(car);
-
-        // Зацикливание в самом конце 2.4 км трассы
-        if (car.z < ROAD_END_Z + 40) {
-          car.z = -16;
-          car.x = roadCenterX(-16);
-          car.rotY = 0;
-          looped = true;
-        }
 
         car.mesh.position.set(car.x, 0, car.z);
         car.mesh.rotation.y = car.rotY;
 
-        // Вращение руля, колес, стрелки спидометра и дворников
         steeringWheel.rotation.z = car.steerAngle * 1.15;
-        for (const fp of car.frontPivots) fp.rotation.y = car.steerAngle * 0.42;
+        for (const fp of car.frontPivots) fp.rotation.y = car.steerAngle * 0.44;
         const wheelSpin = (car.speed * dt) / (car.isSUV ? 0.36 : 0.32);
         for (const wm of car.wheelMeshes) wm.rotation.x -= wheelSpin;
 
         const speedRatio = Math.min(1, Math.abs(car.speed) / maxSpeed);
         speedNeedlePivot.rotation.z = 1.1 - speedRatio * 2.2;
 
-        // Уютная работа дворников
         const wipe = Math.sin(totalTime * 2.6);
         const wipeAngle = -0.35 + (wipe * 0.5 + 0.5) * 1.15;
         wiperL.rotation.z = -wipeAngle;
@@ -1917,15 +2700,12 @@
 
         updateCarLightsVisual(car);
 
-        // ПЛАВНАЯ ПОДВЕСКА И КАЧАНИЕ КАМЕРЫ
+        // Плавная подвеска и качание камеры
         const smoothK = 1 - Math.exp(-5.5 * dt);
-        const fastK = 1 - Math.exp(-9.0 * dt);
-
         camState.driveDist += Math.abs(car.speed) * dt;
         const accelDelta = (car.speed - camState.prevSpeed) / Math.max(0.008, dt);
         camState.prevSpeed = car.speed;
 
-        // Легкий клевок при разгоне/торможении + крен в поворотах + мягкие волны подвески
         const spdFactor = Math.min(1, Math.abs(car.speed) / 9);
         const targetPitch = Math.max(-0.045, Math.min(0.045, accelDelta * 0.0022));
         const targetRoll =
@@ -1941,11 +2721,8 @@
         camState.latX += (targetLatX - camState.latX) * smoothK;
         camState.bobY += (targetBobY - camState.bobY) * smoothK;
 
-        if (lookTouchId === null) {
-          camState.lookYaw *= Math.exp(-6.0 * dt);
-        }
+        if (lookTouchId === null) camState.lookYaw *= Math.exp(-6.0 * dt);
 
-        // Затухание встряски от столкновения
         camState.shake *= Math.exp(-8.5 * dt);
         const shakeX = (Math.random() - 0.5) * camState.shake;
         const shakeY = (Math.random() - 0.5) * camState.shake;
@@ -1960,7 +2737,30 @@
         focusSpeed = car.speed;
 
         speedEl.textContent = Math.round(Math.abs(car.speed) * 3.6) + ' КМ/Ч';
-        distEl.textContent = (Math.max(0, -car.z) / 1000).toFixed(2) + ' КМ';
+      }
+
+      // Прогресс вдоль сплайновой трассы + уведомление о заправке на 1.00 км
+      const nearRoad = findNearestRoadSample(focusX, focusZ, player.lastRoadIdx);
+      player.lastRoadIdx = nearRoad.i;
+      distEl.textContent = (nearRoad.s / 1000).toFixed(2) + ' КМ';
+
+      if (!player.visitedGasStation && Math.hypot(focusX - (gasSample.x + 12), focusZ - gasSample.z) < 28) {
+        player.visitedGasStation = true;
+        showHint('АЗС-98 (1.0 КМ) • МАГАЗИН ЗАКРЫТ', 3500);
+      }
+
+      // Зацикливание в самом конце трассы (возврат к выезду от домика)
+      if (player.mode === 'car' && player.carIdx >= 0 && nearRoad.i >= roadSamples.length - 8) {
+        const car = cars[player.carIdx];
+        car.x = 0;
+        car.z = -16;
+        car.rotY = 0;
+        car.mesh.position.set(car.x, 0, car.z);
+        car.mesh.rotation.y = 0;
+        player.lastRoadIdx = 8;
+        player.visitedGasStation = false;
+        looped = true;
+        showHint('НОВЫЙ КРУГ ТРАССЫ');
       }
 
       // ---------- ОТПРАВКА СОСТОЯНИЯ ПО СЕТИ ----------
@@ -1981,7 +2781,7 @@
         }
       }
 
-      // ---------- ОБНОВЛЕНИЕ ДРУЗЕЙ И ИХ МАШИН (DEAD RECKONING) ----------
+      // ---------- ОБНОВЛЕНИЕ ДРУЗЕЙ И ИХ МАШИН ----------
       const posSmooth = 1 - Math.exp(-10 * dt);
       const rotSmooth = 1 - Math.exp(-12 * dt);
       let nearestDist = Infinity;
@@ -2024,7 +2824,6 @@
             c.mesh.position.set(c.x, 0, c.z);
             c.mesh.rotation.y = c.rotY;
 
-            // Крутим колеса машины друга
             const ws = (c.speed * dt) / (c.isSUV ? 0.36 : 0.32);
             for (const wm of c.wheelMeshes) wm.rotation.x -= ws;
             for (const fp of c.frontPivots) fp.rotation.y = Math.max(-0.4, Math.min(0.4, c.angVel * 0.3));
@@ -2032,7 +2831,6 @@
           }
           fx = c.x; fz = c.z;
         } else {
-          // Пеший друг — плавное движение и анимация рук/ног
           p.char.root.position.x += (p.predX - p.char.root.position.x) * posSmooth;
           p.char.root.position.z += (p.predZ - p.char.root.position.z) * posSmooth;
 
@@ -2070,14 +2868,18 @@
         netRateEl.textContent = 'ОБН: ' + Math.round(sampleGap) + ' мс';
       }
 
-      // ---------- ПАДАЮЩИЙ СНЕГ ----------
-      const pos = snowSystem.geometry.attributes.position.array;
-      for (let i = 0; i < snowCount; i++) {
-        pos[i * 3 + 1] -= (2.4 + Math.abs(focusSpeed) * 0.05) * dt;
-        if (pos[i * 3 + 1] < 0) pos[i * 3 + 1] = 16;
+      // ---------- ПУЛ СВЕТА, ЛУНА И ДИНАМИЧЕСКИЙ СНЕГ С ВЕТРОМ ----------
+      if ((lightUpdateFrame++ % 3) === 0) {
+        updateEnvLightPool(focusX, focusZ);
       }
-      snowSystem.geometry.attributes.position.needsUpdate = true;
-      snowSystem.position.set(focusX, 0, focusZ);
+
+      moonDisc.position.set(focusX + 42, 58, focusZ - 115);
+      moonDisc.lookAt(focusX, 2, focusZ);
+
+      const windGust = 1.5 + Math.sin(totalTime * 0.35) * 1.4 + Math.sin(totalTime * 1.05) * 0.5;
+      const windZ = 0.7 + Math.cos(totalTime * 0.27) * 0.9;
+      updateSnowLayer(snowNear, focusX, focusZ, windGust, windZ, 2.3 + Math.abs(focusSpeed) * 0.04, dt, 0.85);
+      updateSnowLayer(snowFar,  focusX, focusZ, windGust * 1.5, windZ * 1.4, 1.8, dt, 0.4);
 
       renderer.render(scene, camera);
     }
