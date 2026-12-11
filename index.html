@@ -48,7 +48,7 @@
       text-shadow: 2px 2px 0 #000;
     }
     .hud-box {
-      background: rgba(5, 10, 20, 0.72);
+      background: rgba(5, 10, 20, 0.74);
       border: 2px solid #4a6b99;
       padding: 6px 10px;
       line-height: 1.35;
@@ -67,6 +67,24 @@
       cursor: pointer;
     }
     #btn-tp:active { background: #3b6fb0; }
+
+    /* Подсказка по центру снизу */
+    #hint-bar {
+      position: fixed;
+      top: max(env(safe-area-inset-top, 10px), 10px);
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(5, 10, 20, 0.72);
+      border: 1px solid #4a6b99;
+      padding: 4px 10px;
+      font-size: 11px;
+      color: #ffd166;
+      pointer-events: none;
+      z-index: 11;
+      text-align: center;
+      white-space: nowrap;
+      display: none;
+    }
 
     /* Лобби */
     #lobby {
@@ -155,8 +173,78 @@
       margin-top: 4px;
     }
 
-    /* Сенсорное управление */
-    #controls {
+    /* Управление в МАШИНЕ */
+    #controls-car {
+      position: fixed;
+      bottom: max(env(safe-area-inset-bottom, 12px), 16px);
+      left: 16px;
+      right: 16px;
+      display: none;
+      justify-content: space-between;
+      align-items: flex-end;
+      pointer-events: none;
+      z-index: 20;
+    }
+    .ctrl-group {
+      display: flex;
+      gap: 10px;
+      pointer-events: auto;
+      align-items: flex-end;
+    }
+    .ctrl-col {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      align-items: flex-end;
+      pointer-events: auto;
+    }
+    .ctrl-btn {
+      width: 68px;
+      height: 68px;
+      background: rgba(12, 22, 40, 0.65);
+      border: 2px solid rgba(158, 197, 255, 0.65);
+      color: #d8e8ff;
+      font-family: inherit;
+      font-size: 22px;
+      font-weight: bold;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+    }
+    .ctrl-btn.active {
+      background: rgba(90, 145, 230, 0.72);
+      border-color: #fff;
+    }
+    .ctrl-btn.pedal {
+      height: 82px;
+      font-size: 12px;
+    }
+    .ctrl-btn.action {
+      width: auto;
+      min-width: 104px;
+      height: 46px;
+      padding: 0 14px;
+      font-size: 13px;
+      background: rgba(34, 86, 62, 0.82);
+      border-color: #79e6a8;
+      color: #fff;
+    }
+    .ctrl-btn.action.exit {
+      background: rgba(120, 38, 38, 0.78);
+      border-color: #ff9c9c;
+      height: 40px;
+      min-width: 88px;
+      font-size: 12px;
+    }
+    .ctrl-btn.action.disabled {
+      background: rgba(40, 46, 60, 0.6);
+      border-color: #667;
+      color: #99a;
+    }
+
+    /* Управление ПЕШКОМ */
+    #controls-walk {
       position: fixed;
       bottom: max(env(safe-area-inset-bottom, 12px), 16px);
       left: 16px;
@@ -167,32 +255,35 @@
       pointer-events: none;
       z-index: 20;
     }
-    .ctrl-group {
-      display: flex;
-      gap: 12px;
+    .dpad {
+      display: grid;
+      grid-template-columns: 56px 56px 56px;
+      grid-template-rows: 56px 56px;
+      gap: 6px;
       pointer-events: auto;
     }
-    .ctrl-btn {
-      width: 70px;
-      height: 70px;
-      background: rgba(12, 22, 40, 0.65);
-      border: 2px solid rgba(158, 197, 255, 0.6);
-      color: #d8e8ff;
-      font-family: inherit;
-      font-size: 24px;
-      font-weight: bold;
+    .dpad .ctrl-btn {
+      width: 56px;
+      height: 56px;
+      font-size: 20px;
+    }
+    #btn-walk-fwd { grid-column: 2; grid-row: 1; }
+    #btn-walk-left { grid-column: 1; grid-row: 2; }
+    #btn-walk-back { grid-column: 2; grid-row: 2; }
+    #btn-walk-right { grid-column: 3; grid-row: 2; }
+
+    #walk-right-col {
       display: flex;
-      align-items: center;
-      justify-content: center;
-      border-radius: 6px;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+      pointer-events: auto;
     }
-    .ctrl-btn.active {
-      background: rgba(90, 145, 230, 0.65);
-      border-color: #fff;
-    }
-    .ctrl-btn.pedal {
-      height: 82px;
-      font-size: 13px;
+    #look-hint {
+      font-size: 10px;
+      color: rgba(200, 220, 255, 0.7);
+      text-shadow: 1px 1px 0 #000;
+      pointer-events: none;
     }
   </style>
 </head>
@@ -201,7 +292,7 @@
   <!-- Верхний HUD -->
   <div id="hud">
     <div class="hud-box">
-      <div id="speed-display">0 КМ/Ч</div>
+      <div id="speed-display">ПЕШКОМ</div>
       <div id="dist-display">0.00 КМ</div>
       <div id="friend-dist" style="color:#9ec5ff; display:none;">ДРУГ: --</div>
     </div>
@@ -215,10 +306,12 @@
     </div>
   </div>
 
+  <div id="hint-bar"></div>
+
   <!-- Меню подключения -->
   <div id="lobby">
     <h1>WINTER DRIVE 98</h1>
-    <p>PS1 ONLINE • V3 (SMOOTH)</p>
+    <p>PS1 ONLINE • V4 (CABIN &amp; CARS)</p>
     <div class="panel">
       <select id="server-select">
         <option value="wss://broker.hivemq.com:8884/mqtt">СЕРВЕР 1 (HiveMQ — быстрый)</option>
@@ -235,15 +328,32 @@
     </div>
   </div>
 
-  <!-- Сенсорные кнопки для iPhone -->
-  <div id="controls">
+  <!-- Управление ПЕШКОМ -->
+  <div id="controls-walk">
+    <div class="dpad">
+      <div class="ctrl-btn" id="btn-walk-fwd">▲</div>
+      <div class="ctrl-btn" id="btn-walk-left">◀</div>
+      <div class="ctrl-btn" id="btn-walk-back">▼</div>
+      <div class="ctrl-btn" id="btn-walk-right">▶</div>
+    </div>
+    <div id="walk-right-col">
+      <div id="btn-enter" class="ctrl-btn action" style="display:none;">СЕСТЬ</div>
+      <div id="look-hint">СВАЙП — ОСМОТРЕТЬСЯ</div>
+    </div>
+  </div>
+
+  <!-- Управление в МАШИНЕ -->
+  <div id="controls-car">
     <div class="ctrl-group">
       <div class="ctrl-btn" id="btn-left">◀</div>
       <div class="ctrl-btn" id="btn-right">▶</div>
     </div>
-    <div class="ctrl-group">
-      <div class="ctrl-btn pedal" id="btn-brake">ТОРМОЗ</div>
-      <div class="ctrl-btn pedal" id="btn-gas">ГАЗ</div>
+    <div class="ctrl-col">
+      <div class="ctrl-btn action exit" id="btn-exit">ВЫЙТИ</div>
+      <div class="ctrl-group">
+        <div class="ctrl-btn pedal" id="btn-brake">ТОРМОЗ</div>
+        <div class="ctrl-btn pedal" id="btn-gas">ГАЗ</div>
+      </div>
     </div>
   </div>
 
@@ -256,11 +366,12 @@
     // 1. НАСТРОЙКА PS1-СЦЕНЫ THREE.JS
     // ==========================================
     const scene = new THREE.Scene();
-    const FOG_COLOR = 0x0b1220;
+    const FOG_COLOR = 0x0a111f;
     scene.background = new THREE.Color(FOG_COLOR);
-    scene.fog = new THREE.FogExp2(FOG_COLOR, 0.025);
+    scene.fog = new THREE.FogExp2(FOG_COLOR, 0.022);
 
-    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 130);
+    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 145);
+    camera.rotation.order = 'YXZ';
 
     const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
     function updateResolution() {
@@ -274,16 +385,38 @@
     window.addEventListener('resize', updateResolution);
     document.body.appendChild(renderer.domElement);
 
-    scene.add(new THREE.AmbientLight(0x3a4f73, 0.65));
-    const moonLight = new THREE.DirectionalLight(0x88aadd, 0.4);
-    moonLight.position.set(20, 40, 10);
+    scene.add(new THREE.AmbientLight(0x41587d, 0.72));
+    const moonLight = new THREE.DirectionalLight(0x90b4e8, 0.48);
+    moonLight.position.set(25, 48, 18);
     scene.add(moonLight);
 
     // ==========================================
-    // 2. ЗИМНЯЯ ТРАССА И ОКРУЖЕНИЕ
+    // 2. ИЗВИЛИСТАЯ ЗИМНЯЯ ТРАССА И КОЛЛАЙДЕРЫ
     // ==========================================
+    const ROAD_START_Z = 3;
+    const ROAD_END_Z = -2400;
+    const ROAD_HALF_WIDTH = 5.6;
+
+    // Прямой старт у домика, затем плавный переход в извилистую зимнюю дорогу
     function roadCenterX(z) {
-      return Math.sin(z * 0.012) * 16 + Math.cos(z * 0.005) * 10;
+      if (z >= -20) return 0;
+      const s = -20 - z;
+      const t = Math.min(1, s / 70);
+      const blend = t * t * (3 - 2 * t);
+      const curve =
+        Math.sin(s * 0.013) * 32 +
+        Math.sin(s * 0.031) * 14 +
+        Math.cos(s * 0.0065) * 26 - 26;
+      return blend * curve;
+    }
+
+    function roadTangent(z) {
+      const x1 = roadCenterX(z + 0.5);
+      const x2 = roadCenterX(z - 0.5);
+      const dx = x2 - x1;
+      const dz = -1;
+      const len = Math.hypot(dx, dz);
+      return { tx: dx / len, tz: dz / len, rx: -dz / len, rz: dx / len };
     }
 
     function mulberry32(seed) {
@@ -296,79 +429,293 @@
     }
     const rand = mulberry32(1998);
 
-    const groundMat = new THREE.MeshLambertMaterial({ color: 0xb8cce0, flatShading: true });
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 4000), groundMat);
+    // Массивы коллайдеров мира
+    const treeColliders = []; // { x, z, r }
+    const boxColliders = [];  // { minX, maxX, minZ, maxZ }
+
+    // Снежная земля
+    const groundMat = new THREE.MeshLambertMaterial({ color: 0xb7cbe0, flatShading: true });
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(650, 3200), groundMat);
     ground.rotation.x = -Math.PI / 2;
-    ground.position.set(0, 0, -1800);
+    ground.position.set(0, 0, -1150);
     scene.add(ground);
 
-    const roadMat = new THREE.MeshLambertMaterial({ color: 0x262d38, flatShading: true });
-    const lineMat = new THREE.MeshBasicMaterial({ color: 0xcfd9e8 });
+    // Строим дорогу и обочины едиными бесшовными лентами (отличный FPS на iPhone)
+    function buildRoadRibbon(halfWidth, yPos, colorHex, zStart, zEnd, step, dashed = false) {
+      const positions = [];
+      for (let z = zStart; z > zEnd; z -= step) {
+        if (dashed && Math.floor(Math.abs(z) / step) % 2 === 1) continue;
+        const z1 = z;
+        const z2 = Math.max(zEnd, z - step);
+        const x1 = roadCenterX(z1);
+        const x2 = roadCenterX(z2);
+        const t1 = roadTangent(z1);
+        const t2 = roadTangent(z2);
 
-    const treeTrunkMat = new THREE.MeshLambertMaterial({ color: 0x3b281c, flatShading: true });
-    const treeLeafMat = new THREE.MeshLambertMaterial({ color: 0x1e3d32, flatShading: true });
-    const treeSnowMat = new THREE.MeshLambertMaterial({ color: 0xdbe9f7, flatShading: true });
+        const l1x = x1 - t1.rx * halfWidth, l1z = z1 - t1.rz * halfWidth;
+        const r1x = x1 + t1.rx * halfWidth, r1z = z1 + t1.rz * halfWidth;
+        const l2x = x2 - t2.rx * halfWidth, l2z = z2 - t2.rz * halfWidth;
+        const r2x = x2 + t2.rx * halfWidth, r2z = z2 + t2.rz * halfWidth;
 
-    const trunkGeo = new THREE.CylinderGeometry(0.25, 0.35, 2.2, 5);
-    const cone1Geo = new THREE.ConeGeometry(2.2, 4.5, 5);
-    const cone2Geo = new THREE.ConeGeometry(1.5, 3.2, 5);
-
-    function createPineTree(x, z, scale) {
-      const g = new THREE.Group();
-      const trunk = new THREE.Mesh(trunkGeo, treeTrunkMat);
-      trunk.position.y = 1.1;
-      const c1 = new THREE.Mesh(cone1Geo, treeLeafMat);
-      c1.position.y = 3.6;
-      const c2 = new THREE.Mesh(cone2Geo, treeSnowMat);
-      c2.position.y = 5.4;
-      g.add(trunk, c1, c2);
-      g.position.set(x, 0, z);
-      g.scale.setScalar(scale);
-      g.rotation.y = rand() * Math.PI * 2;
-      scene.add(g);
+        positions.push(
+          l1x, yPos, l1z,
+          r1x, yPos, r1z,
+          l2x, yPos, l2z,
+          r1x, yPos, r1z,
+          r2x, yPos, r2z,
+          l2x, yPos, l2z
+        );
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.computeVertexNormals();
+      const mat = dashed
+        ? new THREE.MeshBasicMaterial({ color: colorHex })
+        : new THREE.MeshLambertMaterial({ color: colorHex, flatShading: true });
+      const mesh = new THREE.Mesh(geo, mat);
+      scene.add(mesh);
+      return mesh;
     }
 
-    const segLen = 8;
-    const roadSegGeo = new THREE.PlaneGeometry(11.5, segLen + 1.0);
-    roadSegGeo.rotateX(-Math.PI / 2);
-    const dashGeo = new THREE.PlaneGeometry(0.25, 3.2);
-    dashGeo.rotateX(-Math.PI / 2);
+    // Расчищенная площадка у старта домика
+    const yard = new THREE.Mesh(
+      new THREE.PlaneGeometry(18, 22),
+      new THREE.MeshLambertMaterial({ color: 0x99adc4, flatShading: true })
+    );
+    yard.rotation.x = -Math.PI / 2;
+    yard.position.set(0, 0.015, 11);
+    scene.add(yard);
 
-    for (let z = 30; z > -1600; z -= segLen) {
-      const x1 = roadCenterX(z);
-      const x2 = roadCenterX(z - segLen);
-      const rotY = Math.atan2(x1 - x2, segLen);
+    // Снежная обочина, асфальт и пунктирная разметка
+    buildRoadRibbon(ROAD_HALF_WIDTH + 1.5, 0.02, 0x879bb3, ROAD_START_Z, ROAD_END_Z, 5, false);
+    buildRoadRibbon(ROAD_HALF_WIDTH, 0.04, 0x262e3a, ROAD_START_Z, ROAD_END_Z, 5, false);
+    buildRoadRibbon(0.16, 0.06, 0xd4dfed, ROAD_START_Z - 2, ROAD_END_Z, 4, true);
 
-      const seg = new THREE.Mesh(roadSegGeo, roadMat);
-      seg.rotation.y = rotY;
-      seg.position.set((x1 + x2) / 2, 0.03, z - segLen / 2);
-      scene.add(seg);
+    // Светоотражающие столбики вдоль поворотов (InstancedMesh)
+    const postPositions = [];
+    for (let z = -6; z > ROAD_END_Z + 10; z -= 22) {
+      const cx = roadCenterX(z);
+      const t = roadTangent(z);
+      const edge = ROAD_HALF_WIDTH + 0.9;
+      postPositions.push({ x: cx - t.rx * edge, z: z - t.rz * edge });
+      postPositions.push({ x: cx + t.rx * edge, z: z + t.rz * edge });
+    }
+    const postBodyIM = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.14, 0.95, 0.14),
+      new THREE.MeshLambertMaterial({ color: 0xc8d4e0, flatShading: true }),
+      postPositions.length
+    );
+    const postTipIM = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.16, 0.16, 0.16),
+      new THREE.MeshBasicMaterial({ color: 0xff6b35 }),
+      postPositions.length
+    );
+    const dummy = new THREE.Object3D();
+    postPositions.forEach((pt, i) => {
+      dummy.position.set(pt.x, 0.47, pt.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      postBodyIM.setMatrixAt(i, dummy.matrix);
 
-      if (Math.abs(z) % 16 === 0) {
-        const dash = new THREE.Mesh(dashGeo, lineMat);
-        dash.rotation.y = rotY;
-        dash.position.set((x1 + x2) / 2, 0.05, z - segLen / 2);
-        scene.add(dash);
+      dummy.position.set(pt.x, 0.85, pt.z);
+      dummy.updateMatrix();
+      postTipIM.setMatrixAt(i, dummy.matrix);
+    });
+    scene.add(postBodyIM, postTipIM);
+
+    // ==========================================
+    // 3. НАЧАЛЬНЫЙ СТАРТ: ДОМИК ИЗ БРУСКОВ
+    // ==========================================
+    function buildLogCabin(cx, cz) {
+      const cabin = new THREE.Group();
+      cabin.position.set(cx, 0, cz);
+
+      const logDark = new THREE.MeshLambertMaterial({ color: 0x5c3a21, flatShading: true });
+      const logLight = new THREE.MeshLambertMaterial({ color: 0x6f4729, flatShading: true });
+      const roofWood = new THREE.MeshLambertMaterial({ color: 0x3b2414, flatShading: true });
+      const snowMat = new THREE.MeshLambertMaterial({ color: 0xe2eefc, flatShading: true });
+      const windowGlow = new THREE.MeshBasicMaterial({ color: 0xffc764 });
+      const doorMat = new THREE.MeshLambertMaterial({ color: 0x3f2615, flatShading: true });
+      const chimneyMat = new THREE.MeshLambertMaterial({ color: 0x595252, flatShading: true });
+
+      const W = 5.4; // по X
+      const D = 4.6; // по Z
+      const logH = 0.36;
+      const rows = 7;
+
+      // Сруб из сложенных брусков с выступающими перерубами по углам
+      const beamXGeo = new THREE.BoxGeometry(W + 0.85, logH * 0.94, 0.34);
+      const beamZGeo = new THREE.BoxGeometry(0.34, logH * 0.94, D + 0.85);
+
+      for (let i = 0; i < rows; i++) {
+        const y = logH * 0.5 + i * logH;
+        const mat = i % 2 === 0 ? logDark : logLight;
+
+        // Передняя и задняя стены (по X)
+        const frontLog = new THREE.Mesh(beamXGeo, mat);
+        frontLog.position.set(0, y, D / 2);
+        const backLog = new THREE.Mesh(beamXGeo, mat);
+        backLog.position.set(0, y, -D / 2);
+
+        // Боковые стены (по Z)
+        const leftLog = new THREE.Mesh(beamZGeo, mat);
+        leftLog.position.set(-W / 2, y + logH * 0.45, 0);
+        const rightLog = new THREE.Mesh(beamZGeo, mat);
+        rightLog.position.set(W / 2, y + logH * 0.45, 0);
+
+        cabin.add(frontLog, backLog, leftLog, rightLog);
       }
 
-      if (rand() > 0.25) {
-        const side = rand() > 0.5 ? 1 : -1;
-        createPineTree(x1 + side * (8.8 + rand() * 16), z, 0.8 + rand() * 0.9);
+      const wallTop = rows * logH + 0.15;
+
+      // Фронтоны (треугольные торцы крыши по X)
+      for (let step = 0; step < 4; step++) {
+        const wStep = W - step * 1.15;
+        const yStep = wallTop + step * 0.36;
+        const g1 = new THREE.Mesh(new THREE.BoxGeometry(wStep, 0.35, 0.32), logDark);
+        g1.position.set(0, yStep, D / 2);
+        const g2 = g1.clone();
+        g2.position.z = -D / 2;
+        cabin.add(g1, g2);
       }
-      if (rand() > 0.45) {
-        const side = rand() > 0.5 ? 1 : -1;
-        createPineTree(x1 - side * (9.2 + rand() * 14), z - 4, 0.7 + rand() * 0.8);
+
+      // Двускатная крыша + толстый слой снега
+      const slopeLen = 3.6;
+      const slopeGeo = new THREE.BoxGeometry(slopeLen, 0.22, D + 1.4);
+      const snowSlopeGeo = new THREE.BoxGeometry(slopeLen + 0.12, 0.16, D + 1.5);
+
+      const leftRoof = new THREE.Mesh(slopeGeo, roofWood);
+      leftRoof.position.set(-1.42, wallTop + 0.72, 0);
+      leftRoof.rotation.z = 0.52;
+      const leftSnow = new THREE.Mesh(snowSlopeGeo, snowMat);
+      leftSnow.position.set(-1.46, wallTop + 0.87, 0);
+      leftSnow.rotation.z = 0.52;
+
+      const rightRoof = new THREE.Mesh(slopeGeo, roofWood);
+      rightRoof.position.set(1.42, wallTop + 0.72, 0);
+      rightRoof.rotation.z = -0.52;
+      const rightSnow = new THREE.Mesh(snowSlopeGeo, snowMat);
+      rightSnow.position.set(1.46, wallTop + 0.87, 0);
+      rightSnow.rotation.z = -0.52;
+
+      cabin.add(leftRoof, leftSnow, rightRoof, rightSnow);
+
+      // Печная труба
+      const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.5, 0.65), chimneyMat);
+      chimney.position.set(-1.1, wallTop + 1.55, -0.8);
+      cabin.add(chimney);
+
+      // Дверь на правой стене (смотрит на стартовую площадку и дорогу) + деревянное крыльцо
+      const door = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.85, 0.95), doorMat);
+      door.position.set(W / 2 + 0.16, 0.95, 0.3);
+      const porch = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.24, 1.9), logLight);
+      porch.position.set(W / 2 + 0.6, 0.12, 0.3);
+      cabin.add(door, porch);
+
+      // Теплые светящиеся окна с перекладинами
+      function makeWindow(x, y, z, rotY) {
+        const wg = new THREE.Group();
+        const pane = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.85, 0.12), windowGlow);
+        const frameH = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.09, 0.16), roofWood);
+        const frameV = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.95, 0.16), roofWood);
+        wg.add(pane, frameH, frameV);
+        wg.position.set(x, y, z);
+        wg.rotation.y = rotY;
+        cabin.add(wg);
+      }
+      makeWindow(0, 1.45, D / 2 + 0.15, 0);          // Окно в сторону спавна
+      makeWindow(0, 1.45, -D / 2 - 0.15, 0);         // Окно на дорогу
+      makeWindow(W / 2 + 0.15, 1.45, -1.15, Math.PI / 2); // Окно рядом с дверью
+
+      // Фонарь над дверью и теплый свет на снег
+      const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.28, 0.24), windowGlow);
+      lantern.position.set(W / 2 + 0.35, 2.2, 0.3);
+      cabin.add(lantern);
+
+      const porchLight = new THREE.PointLight(0xffb85c, 2.1, 20);
+      porchLight.position.set(W / 2 + 1.5, 2.3, 0.5);
+      cabin.add(porchLight);
+
+      scene.add(cabin);
+
+      // Регистрируем AABB-коллайдер домика (с учетом выступающих брусков)
+      boxColliders.push({
+        minX: cx - W / 2 - 0.45,
+        maxX: cx + W / 2 + 0.55,
+        minZ: cz - D / 2 - 0.45,
+        maxZ: cz + D / 2 + 0.45
+      });
+    }
+
+    // Ставим домик из брусков на старте (слева-впереди спавна, сразу перед дорогой)
+    buildLogCabin(-5.2, 9.2);
+
+    // ==========================================
+    // 4. ЛЕС (INSTANCED MESH + КОЛЛАЙДЕРЫ СТВОЛОВ)
+    // ==========================================
+    const treeTransforms = [];
+    for (let z = 34; z > ROAD_END_Z; z -= 4.5) {
+      const cx = roadCenterX(z);
+      for (let side of [-1, 1]) {
+        if (rand() < 0.32) continue;
+        const offset = ROAD_HALF_WIDTH + 3.4 + rand() * 22;
+        const tx = cx + side * offset;
+        const tz = z + (rand() - 0.5) * 3.5;
+
+        // Не ставим деревья в стартовом дворе и вокруг домика
+        if (tz > -2 && tz < 25 && Math.abs(tx) < 13.5) continue;
+        // Проверяем, что дерево не попало на соседний изгиб дороги
+        if (Math.abs(tx - roadCenterX(tz)) < ROAD_HALF_WIDTH + 2.4) continue;
+
+        const scale = 0.75 + rand() * 0.95;
+        treeTransforms.push({ x: tx, z: tz, scale, rotY: rand() * Math.PI * 2 });
+        treeColliders.push({ x: tx, z: tz, r: 0.48 * scale });
       }
     }
+
+    const trunkIM = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.24, 0.36, 2.3, 5),
+      new THREE.MeshLambertMaterial({ color: 0x3b281c, flatShading: true }),
+      treeTransforms.length
+    );
+    const cone1IM = new THREE.InstancedMesh(
+      new THREE.ConeGeometry(2.15, 4.4, 5),
+      new THREE.MeshLambertMaterial({ color: 0x1c3a30, flatShading: true }),
+      treeTransforms.length
+    );
+    const cone2IM = new THREE.InstancedMesh(
+      new THREE.ConeGeometry(1.48, 3.1, 5),
+      new THREE.MeshLambertMaterial({ color: 0xdbe9f7, flatShading: true }),
+      treeTransforms.length
+    );
+
+    treeTransforms.forEach((t, i) => {
+      dummy.rotation.set(0, t.rotY, 0);
+      dummy.scale.setScalar(t.scale);
+
+      dummy.position.set(t.x, 1.15 * t.scale, t.z);
+      dummy.updateMatrix();
+      trunkIM.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(t.x, 3.55 * t.scale, t.z);
+      dummy.updateMatrix();
+      cone1IM.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(t.x, 5.3 * t.scale, t.z);
+      dummy.updateMatrix();
+      cone2IM.setMatrixAt(i, dummy.matrix);
+    });
+    scene.add(trunkIM, cone1IM, cone2IM);
 
     // Падающий снег
-    const snowCount = 500;
+    const snowCount = 520;
     const snowGeo = new THREE.BufferGeometry();
     const snowPos = new Float32Array(snowCount * 3);
     for (let i = 0; i < snowCount; i++) {
-      snowPos[i * 3] = (Math.random() - 0.5) * 40;
+      snowPos[i * 3] = (Math.random() - 0.5) * 44;
       snowPos[i * 3 + 1] = Math.random() * 16;
-      snowPos[i * 3 + 2] = (Math.random() - 0.5) * 40;
+      snowPos[i * 3 + 2] = (Math.random() - 0.5) * 44;
     }
     snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
     const snowSystem = new THREE.Points(
@@ -378,113 +725,643 @@
     scene.add(snowSystem);
 
     // ==========================================
-    // 3. МАШИНА ИГРОКА (ВИД ИЗ САЛОНА ОТ 1 ЛИЦА)
+    // 5. ПРОСТАЯ PS1-МОДЕЛЬ ПЕРСОНАЖА
     // ==========================================
-    const playerCar = new THREE.Group();
-    playerCar.position.set(roadCenterX(0) - 2.2, 0, 0);
-    scene.add(playerCar);
+    const jacketColors = [0x3b6e8c, 0xa84339, 0x4b7a4f, 0x8f6b32];
 
-    camera.position.set(-0.36, 1.18, 0.15);
-    playerCar.add(camera);
+    function createCharacterMesh(jacketHex) {
+      const root = new THREE.Group();
+      const jacketMat = new THREE.MeshLambertMaterial({ color: jacketHex, flatShading: true });
+      const pantsMat = new THREE.MeshLambertMaterial({ color: 0x202633, flatShading: true });
+      const skinMat = new THREE.MeshLambertMaterial({ color: 0xe6be9e, flatShading: true });
+      const hatMat = new THREE.MeshLambertMaterial({ color: 0x1e2229, flatShading: true });
+      const scarfMat = new THREE.MeshLambertMaterial({ color: 0xb83333, flatShading: true });
 
-    const dashMat = new THREE.MeshLambertMaterial({ color: 0x1b1e26, flatShading: true });
-    const hoodMat = new THREE.MeshLambertMaterial({ color: 0x5c1a1a, flatShading: true });
+      // Ноги (пивоты в тазу для анимации ходьбы)
+      const legGeo = new THREE.BoxGeometry(0.18, 0.72, 0.2);
+      const leftLegPivot = new THREE.Group();
+      leftLegPivot.position.set(-0.13, 0.72, 0);
+      const leftLeg = new THREE.Mesh(legGeo, pantsMat);
+      leftLeg.position.y = -0.36;
+      leftLegPivot.add(leftLeg);
 
-    const hood = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.15, 1.5), hoodMat);
-    hood.position.set(0, 0.82, -1.35);
-    playerCar.add(hood);
+      const rightLegPivot = new THREE.Group();
+      rightLegPivot.position.set(0.13, 0.72, 0);
+      const rightLeg = new THREE.Mesh(legGeo, pantsMat);
+      rightLeg.position.y = -0.36;
+      rightLegPivot.add(rightLeg);
 
-    const dashboard = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.35, 0.6), dashMat);
-    dashboard.position.set(0, 0.78, -0.45);
-    playerCar.add(dashboard);
+      // Куртка и шарф
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.62, 0.28), jacketMat);
+      torso.position.y = 1.04;
+      const scarf = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.1, 0.3), scarfMat);
+      scarf.position.y = 1.38;
 
-    const gauge = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.42, 0.12),
-      new THREE.MeshBasicMaterial({ color: 0x22cc66 })
-    );
-    gauge.position.set(-0.36, 0.96, -0.14);
-    gauge.rotation.x = -0.25;
-    playerCar.add(gauge);
+      // Руки
+      const armGeo = new THREE.BoxGeometry(0.14, 0.56, 0.16);
+      const leftArmPivot = new THREE.Group();
+      leftArmPivot.position.set(-0.32, 1.3, 0);
+      const leftArm = new THREE.Mesh(armGeo, jacketMat);
+      leftArm.position.y = -0.26;
+      leftArmPivot.add(leftArm);
 
-    const pillarGeo = new THREE.BoxGeometry(0.09, 0.85, 0.09);
-    const leftPillar = new THREE.Mesh(pillarGeo, dashMat);
-    leftPillar.position.set(-0.78, 1.32, -0.42);
-    leftPillar.rotation.x = 0.42;
-    const rightPillar = new THREE.Mesh(pillarGeo, dashMat);
-    rightPillar.position.set(0.78, 1.32, -0.42);
-    rightPillar.rotation.x = 0.42;
-    const roofBar = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.12, 0.35), dashMat);
-    roofBar.position.set(0, 1.66, -0.2);
-    playerCar.add(leftPillar, rightPillar, roofBar);
+      const rightArmPivot = new THREE.Group();
+      rightArmPivot.position.set(0.32, 1.3, 0);
+      const rightArm = new THREE.Mesh(armGeo, jacketMat);
+      rightArm.position.y = -0.26;
+      rightArmPivot.add(rightArm);
 
-    const steeringWheel = new THREE.Group();
-    steeringWheel.position.set(-0.36, 0.94, -0.16);
-    steeringWheel.rotation.x = -0.35;
-    const wheelRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.18, 0.022, 6, 12),
-      new THREE.MeshLambertMaterial({ color: 0x111111, flatShading: true })
-    );
-    const wheelSpoke = new THREE.Mesh(
-      new THREE.BoxGeometry(0.34, 0.035, 0.02),
-      new THREE.MeshLambertMaterial({ color: 0x222222 })
-    );
-    steeringWheel.add(wheelRing, wheelSpoke);
-    playerCar.add(steeringWheel);
+      // Голова и зимняя шапка
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.28), skinMat);
+      head.position.y = 1.56;
+      const hat = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.14, 0.31), hatMat);
+      hat.position.y = 1.72;
 
-    const headlightNear = new THREE.PointLight(0xfff1cc, 2.2, 26);
-    headlightNear.position.set(0, 1.1, -6);
-    const headlightFar = new THREE.PointLight(0xdceaff, 1.5, 42);
-    headlightFar.position.set(0, 1.4, -18);
-    const cabinGlow = new THREE.PointLight(0x33aa66, 0.4, 2);
-    cabinGlow.position.set(-0.36, 1.05, -0.1);
-    playerCar.add(headlightNear, headlightFar, cabinGlow);
-
-    // ==========================================
-    // 4. МАШИНЫ ДРУЗЕЙ (ПОДДЕРЖКА 2+ ИГРОКОВ)
-    // ==========================================
-    const remotePlayers = new Map();
-    const carColors = [0x2b4c7e, 0x2d6a4f, 0x8d5b4c, 0x6b4c7e];
-
-    function createRemoteCar(colorHex) {
-      const group = new THREE.Group();
-      const body = new THREE.Mesh(
-        new THREE.BoxGeometry(1.8, 0.75, 4.0),
-        new THREE.MeshLambertMaterial({ color: colorHex, flatShading: true })
-      );
-      body.position.y = 0.55;
-
-      const cabin = new THREE.Mesh(
-        new THREE.BoxGeometry(1.5, 0.6, 1.9),
-        new THREE.MeshLambertMaterial({ color: 0x1a2233, flatShading: true })
-      );
-      cabin.position.set(0, 1.18, 0.2);
-
-      const headMat = new THREE.MeshBasicMaterial({ color: 0xffffcc });
-      const headL = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.2, 0.1), headMat);
-      headL.position.set(-0.6, 0.65, -2.02);
-      const headR = headL.clone();
-      headR.position.x = 0.6;
-
-      const tailMat = new THREE.MeshBasicMaterial({ color: 0x771111 });
-      const tailL = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.18, 0.1), tailMat);
-      tailL.position.set(-0.6, 0.68, 2.02);
-      const tailR = tailL.clone();
-      tailR.position.x = 0.6;
-
-      const frontLight = new THREE.PointLight(0xffeedd, 1.6, 22);
-      frontLight.position.set(0, 1.0, -5.0);
-
-      group.add(body, cabin, headL, headR, tailL, tailR, frontLight);
-      scene.add(group);
-      return { mesh: group, tailMat };
+      root.add(leftLegPivot, rightLegPivot, torso, scarf, leftArmPivot, rightArmPivot, head, hat);
+      return { root, leftLegPivot, rightLegPivot, leftArmPivot, rightArmPivot };
     }
 
     // ==========================================
-    // 5. УПРАВЛЕНИЕ (IPHONE ТАЧ + КЛАВИАТУРА)
+    // 6. ДЕТАЛИЗИРОВАННЫЕ МАШИНЫ (3 ШТ. НА СТАРТЕ) + САЛОН
     // ==========================================
-    const input = { left: false, right: false, gas: false, brake: false };
+    const CAR_CONFIGS = [
+      { name: 'ВИШНЕВАЯ 2107', color: 0x6e1b22, x: -2.8, z: -4.5, isSUV: false },
+      { name: 'СИНЯЯ ВОЛГА',   color: 0x224675, x:  2.8, z: -8.5, isSUV: false },
+      { name: 'ЗЕЛЕНАЯ НИВА',  color: 0x2f5940, x: -2.8, z: -13.5, isSUV: true }
+    ];
 
-    function bindTouchBtn(id, key) {
+    const cars = [];
+
+    function createDetailedCar(cfg, index) {
+      const group = new THREE.Group();
+      group.position.set(cfg.x, 0, cfg.z);
+
+      const paintMat = new THREE.MeshLambertMaterial({ color: cfg.color, flatShading: true });
+      const darkTrimMat = new THREE.MeshLambertMaterial({ color: 0x1b1f26, flatShading: true });
+      const bumperMat = new THREE.MeshLambertMaterial({ color: 0x7c8594, flatShading: true });
+      const glassMat = new THREE.MeshLambertMaterial({ color: 0x152236, flatShading: true });
+      const tireMat = new THREE.MeshLambertMaterial({ color: 0x141519, flatShading: true });
+      const rimMat = new THREE.MeshLambertMaterial({ color: 0x9aa4b2, flatShading: true });
+
+      const bodyH = cfg.isSUV ? 0.62 : 0.54;
+      const bodyY = cfg.isSUV ? 0.62 : 0.55;
+      const cabinH = cfg.isSUV ? 0.66 : 0.56;
+      const cabinZ = cfg.isSUV ? 0.25 : 0.18;
+      const cabinLen = cfg.isSUV ? 2.15 : 1.85;
+
+      // Нижняя часть кузова (капот, борта, багажник — остается видимой и из салона)
+      const lowerBody = new THREE.Mesh(new THREE.BoxGeometry(1.82, bodyH, 4.15), paintMat);
+      lowerBody.position.set(0, bodyY, 0);
+      group.add(lowerBody);
+
+      // Рельеф капота (виден через лобовое)
+      const hoodRidge = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.06, 1.25), paintMat);
+      hoodRidge.position.set(0, bodyY + bodyH / 2 + 0.02, -1.35);
+      group.add(hoodRidge);
+
+      // Решетка радиатора и бамперы
+      const grille = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.24, 0.08), darkTrimMat);
+      grille.position.set(0, bodyY + 0.04, -2.08);
+      const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.16, 0.22), bumperMat);
+      frontBumper.position.set(0, 0.34, -2.14);
+      const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.16, 0.22), bumperMat);
+      rearBumper.position.set(0, 0.34, 2.14);
+      const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.35, 6), bumperMat);
+      exhaust.rotation.x = Math.PI / 2;
+      exhaust.position.set(-0.55, 0.26, 2.18);
+      group.add(grille, frontBumper, rearBumper, exhaust);
+
+      // Номерные знаки
+      const plateMat = new THREE.MeshBasicMaterial({ color: 0xdce4ed });
+      const plateF = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.12, 0.04), plateMat);
+      plateF.position.set(0, 0.34, -2.25);
+      const plateR = plateF.clone();
+      plateR.position.set(0, 0.56, 2.09);
+      group.add(plateF, plateR);
+
+      // Передние фары + поворотники
+      const headMat = new THREE.MeshBasicMaterial({ color: 0x6b6758 }); // тусклые на парковке
+      const headL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.08), headMat);
+      headL.position.set(-0.62, bodyY + 0.06, -2.08);
+      const headR = headL.clone();
+      headR.position.x = 0.62;
+      const blinkMat = new THREE.MeshBasicMaterial({ color: 0xd9822b });
+      const blinkL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.16, 0.08), blinkMat);
+      blinkL.position.set(-0.84, bodyY + 0.06, -2.07);
+      const blinkR = blinkL.clone();
+      blinkR.position.x = 0.84;
+      group.add(headL, headR, blinkL, blinkR);
+
+      // Задние фонари (стоп-сигналы)
+      const tailMat = new THREE.MeshBasicMaterial({ color: 0x551212 });
+      const tailL = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.18, 0.08), tailMat);
+      tailL.position.set(-0.62, bodyY + 0.07, 2.08);
+      const tailR = tailL.clone();
+      tailR.position.x = 0.62;
+      group.add(tailL, tailR);
+
+      // Боковые зеркала
+      const mirrorGeo = new THREE.BoxGeometry(0.18, 0.12, 0.1);
+      const mirrorL = new THREE.Mesh(mirrorGeo, darkTrimMat);
+      mirrorL.position.set(-0.98, bodyY + bodyH / 2 + 0.14, -0.58);
+      const mirrorR = mirrorL.clone();
+      mirrorR.position.x = 0.98;
+      group.add(mirrorL, mirrorR);
+
+      // Внешняя кабина (скрывается, когда ЛОКАЛЬНЫЙ игрок садится внутрь этой машины)
+      const exteriorCabin = new THREE.Group();
+      const cabinTopY = bodyY + bodyH / 2;
+      const cabinBox = new THREE.Mesh(new THREE.BoxGeometry(1.56, cabinH, cabinLen), glassMat);
+      cabinBox.position.set(0, cabinTopY + cabinH / 2, cabinZ);
+      const roofPlate = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.08, cabinLen - 0.1), paintMat);
+      roofPlate.position.set(0, cabinTopY + cabinH + 0.02, cabinZ);
+      exteriorCabin.add(cabinBox, roofPlate);
+
+      // Стойки крыши
+      const pillarGeo = new THREE.BoxGeometry(0.1, cabinH, 0.1);
+      for (const sx of [-0.74, 0.74]) {
+        for (const sz of [cabinZ - cabinLen / 2 + 0.08, cabinZ + 0.05, cabinZ + cabinLen / 2 - 0.08]) {
+          const p = new THREE.Mesh(pillarGeo, paintMat);
+          p.position.set(sx, cabinTopY + cabinH / 2, sz);
+          exteriorCabin.add(p);
+        }
+      }
+
+      // Багажник на крышу для Нивы
+      if (cfg.isSUV) {
+        const rackY = cabinTopY + cabinH + 0.14;
+        const barGeo = new THREE.BoxGeometry(1.38, 0.05, 0.06);
+        const railGeo = new THREE.BoxGeometry(0.05, 0.06, 1.5);
+        for (const rz of [-0.45, 0.25, 0.95]) {
+          const b = new THREE.Mesh(barGeo, darkTrimMat);
+          b.position.set(0, rackY, rz);
+          exteriorCabin.add(b);
+        }
+        for (const rx of [-0.66, 0.66]) {
+          const r = new THREE.Mesh(railGeo, darkTrimMat);
+          r.position.set(rx, rackY, 0.25);
+          exteriorCabin.add(r);
+        }
+      }
+      group.add(exteriorCabin);
+
+      // Силуэт водителя внутри (показывается, когда в машине сидит ДРУГ)
+      const driverAvatar = new THREE.Group();
+      const drvHead = new THREE.Mesh(
+        new THREE.BoxGeometry(0.26, 0.26, 0.26),
+        new THREE.MeshLambertMaterial({ color: 0xe6be9e, flatShading: true })
+      );
+      drvHead.position.set(-0.36, cabinTopY + 0.36, 0.08);
+      const drvHat = new THREE.Mesh(
+        new THREE.BoxGeometry(0.29, 0.12, 0.29),
+        new THREE.MeshLambertMaterial({ color: 0x1d222b, flatShading: true })
+      );
+      drvHat.position.set(-0.36, cabinTopY + 0.51, 0.08);
+      driverAvatar.add(drvHead, drvHat);
+      driverAvatar.visible = false;
+      group.add(driverAvatar);
+
+      // 4 колеса (передние в пивотах для поворота + вращение при езде)
+      const wheelRadius = cfg.isSUV ? 0.36 : 0.32;
+      const wheelGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.24, 9);
+      wheelGeo.rotateZ(Math.PI / 2);
+      const hubGeo = new THREE.CylinderGeometry(wheelRadius * 0.52, wheelRadius * 0.52, 0.26, 6);
+      hubGeo.rotateZ(Math.PI / 2);
+
+      const frontPivots = [];
+      const wheelMeshes = [];
+      const wheelCoords = [
+        { x: -0.92, z: -1.32, front: true },
+        { x:  0.92, z: -1.32, front: true },
+        { x: -0.92, z:  1.32, front: false },
+        { x:  0.92, z:  1.32, front: false }
+      ];
+      for (const wc of wheelCoords) {
+        const pivot = new THREE.Group();
+        pivot.position.set(wc.x, wheelRadius, wc.z);
+        const wGroup = new THREE.Group();
+        wGroup.add(new THREE.Mesh(wheelGeo, tireMat), new THREE.Mesh(hubGeo, rimMat));
+        pivot.add(wGroup);
+        group.add(pivot);
+        wheelMeshes.push(wGroup);
+        if (wc.front) frontPivots.push(pivot);
+      }
+
+      // Свет фар (включается, когда в машине кто-то сидит)
+      const lightNear = new THREE.PointLight(0xfff1cc, 0, 26);
+      lightNear.position.set(0, 1.05, -5.8);
+      const lightFar = new THREE.PointLight(0xdceaff, 0, 44);
+      lightFar.position.set(0, 1.35, -18.5);
+      group.add(lightNear, lightFar);
+
+      scene.add(group);
+
+      return {
+        id: index,
+        name: cfg.name,
+        color: cfg.color,
+        isSUV: cfg.isSUV,
+        eyeY: cfg.isSUV ? 1.34 : 1.24,
+        mesh: group,
+        exteriorCabin,
+        driverAvatar,
+        headMat,
+        tailMat,
+        lightNear,
+        lightFar,
+        frontPivots,
+        wheelMeshes,
+        x: cfg.x,
+        z: cfg.z,
+        rotY: 0,
+        speed: 0,
+        angVel: 0,
+        steerAngle: 0,
+        braking: false,
+        predX: cfg.x,
+        predZ: cfg.z,
+        predRotY: 0,
+        driverId: null
+      };
+    }
+
+    CAR_CONFIGS.forEach((cfg, idx) => cars.push(createDetailedCar(cfg, idx)));
+
+    // Детальный салон от 1-го лица (переносится в ту машину, в которую сел игрок)
+    const fpInterior = new THREE.Group();
+    const intDashMat = new THREE.MeshLambertMaterial({ color: 0x1a1e26, flatShading: true });
+    const intTrimMat = new THREE.MeshLambertMaterial({ color: 0x262c38, flatShading: true });
+
+    // Торпеда и козырек приборки
+    const fpDash = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.34, 0.56), intDashMat);
+    fpDash.position.set(0, 0.80, -0.56);
+    const fpHoodCover = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.14, 0.28), intTrimMat);
+    fpHoodCover.position.set(-0.36, 1.00, -0.44);
+    fpInterior.add(fpDash, fpHoodCover);
+
+    // Приборная панель + живая стрелка спидометра
+    const gaugeBg = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.48, 0.13),
+      new THREE.MeshBasicMaterial({ color: 0x0b2618 })
+    );
+    gaugeBg.position.set(-0.36, 0.99, -0.295);
+    gaugeBg.rotation.x = -0.18;
+    const speedNeedlePivot = new THREE.Group();
+    speedNeedlePivot.position.set(-0.46, 0.96, -0.29);
+    speedNeedlePivot.rotation.x = -0.18;
+    const speedNeedle = new THREE.Mesh(
+      new THREE.BoxGeometry(0.012, 0.085, 0.008),
+      new THREE.MeshBasicMaterial({ color: 0xff5533 })
+    );
+    speedNeedle.position.y = 0.035;
+    speedNeedlePivot.add(speedNeedle);
+    const gaugeGlowStrip = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.18, 0.04),
+      new THREE.MeshBasicMaterial({ color: 0x28d174 })
+    );
+    gaugeGlowStrip.position.set(-0.24, 0.99, -0.293);
+    gaugeGlowStrip.rotation.x = -0.18;
+    fpInterior.add(gaugeBg, speedNeedlePivot, gaugeGlowStrip);
+
+    // Ретро-магнитола и рычаг КПП
+    const radioBox = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, 0.06), intTrimMat);
+    radioBox.position.set(0.06, 0.86, -0.28);
+    const radioScreen = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.16, 0.045),
+      new THREE.MeshBasicMaterial({ color: 0xff9f38 })
+    );
+    radioScreen.position.set(0.04, 0.86, -0.248);
+    const shifter = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.02, 0.34, 6), intTrimMat);
+    shifter.position.set(0.04, 0.66, -0.12);
+    shifter.rotation.x = 0.18;
+    const shiftKnob = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 6), new THREE.MeshLambertMaterial({ color: 0x111111 }));
+    shiftKnob.position.set(0.04, 0.83, -0.09);
+    fpInterior.add(radioBox, radioScreen, shifter, shiftKnob);
+
+    // Стойки лобового, крыша и зеркало заднего вида
+    const fpPillarGeo = new THREE.BoxGeometry(0.085, 0.78, 0.085);
+    const fpPillarL = new THREE.Mesh(fpPillarGeo, intDashMat);
+    fpPillarL.position.set(-0.77, 1.28, -0.58);
+    fpPillarL.rotation.x = 0.44;
+    const fpPillarR = fpPillarL.clone();
+    fpPillarR.position.x = 0.77;
+    const fpRoofBar = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.12, 0.42), intDashMat);
+    fpRoofBar.position.set(0, 1.56, -0.32);
+    const rearMirror = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.04), intTrimMat);
+    rearMirror.position.set(0, 1.43, -0.46);
+    fpInterior.add(fpPillarL, fpPillarR, fpRoofBar, rearMirror);
+
+    // 3-спицевый руль
+    const steeringWheel = new THREE.Group();
+    steeringWheel.position.set(-0.36, 0.96, -0.21);
+    steeringWheel.rotation.x = -0.32;
+    const wheelMat = new THREE.MeshLambertMaterial({ color: 0x12141a, flatShading: true });
+    steeringWheel.add(
+      new THREE.Mesh(new THREE.TorusGeometry(0.175, 0.021, 6, 14), wheelMat),
+      new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.034, 0.022), intTrimMat),
+      new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.16, 0.022), intTrimMat),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.03, 8).rotateX(Math.PI / 2), wheelMat)
+    );
+    fpInterior.add(steeringWheel);
+
+    // Дворники на лобовом стекле
+    const wiperMat = new THREE.MeshBasicMaterial({ color: 0x0b0d12 });
+    const wiperL = new THREE.Group();
+    wiperL.position.set(-0.50, 0.96, -0.82);
+    wiperL.rotation.x = 0.42;
+    const wiperBladeL = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.48, 0.015), wiperMat);
+    wiperBladeL.position.y = 0.24;
+    wiperL.add(wiperBladeL);
+
+    const wiperR = new THREE.Group();
+    wiperR.position.set(0.12, 0.96, -0.82);
+    wiperR.rotation.x = 0.42;
+    const wiperBladeR = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.48, 0.015), wiperMat);
+    wiperBladeR.position.y = 0.24;
+    wiperR.add(wiperBladeR);
+    fpInterior.add(wiperL, wiperR);
+
+    const cabinGlow = new THREE.PointLight(0x38b870, 0.42, 2.0);
+    cabinGlow.position.set(-0.36, 1.06, -0.18);
+    fpInterior.add(cabinGlow);
+    fpInterior.visible = false;
+
+    // ==========================================
+    // 7. СОСТОЯНИЕ ИГРОКА (ПЕШКОМ ИЛИ В МАШИНЕ)
+    // ==========================================
+    const player = {
+      mode: 'walk', // 'walk' | 'car'
+      carIdx: -1,
+      x: 1.4,
+      z: 15.2,
+      yaw: 0.12,    // Смотрим вперед на домик и дорогу с 3 машинами
+      pitch: -0.02,
+      walkSpeed: 0,
+      walkPhase: 0
+    };
+
+    // Параметры плавной камеры вождения
+    const camState = {
+      roll: 0,
+      pitch: 0,
+      latX: 0,
+      bobY: 0,
+      lookYaw: 0,
+      shake: 0,
+      driveDist: 0,
+      prevSpeed: 0
+    };
+
+    scene.add(camera);
+
+    const controlsWalkEl = document.getElementById('controls-walk');
+    const controlsCarEl = document.getElementById('controls-car');
+    const btnEnterEl = document.getElementById('btn-enter');
+    const btnExitEl = document.getElementById('btn-exit');
+    const hintBarEl = document.getElementById('hint-bar');
+    let hintTimeout = null;
+
+    function showHint(text, ms = 2400) {
+      hintBarEl.textContent = text;
+      hintBarEl.style.display = 'block';
+      clearTimeout(hintTimeout);
+      hintTimeout = setTimeout(() => { hintBarEl.style.display = 'none'; }, ms);
+    }
+
+    function updateCarLightsVisual(car) {
+      const occupied = car.driverId !== null;
+      const isMine = car.driverId === myId;
+      car.headMat.color.setHex(occupied ? 0xffffcc : 0x5c584a);
+      car.tailMat.color.setHex(car.braking ? 0xff2222 : (occupied ? 0x8a1515 : 0x441010));
+      car.lightNear.intensity = isMine ? 2.2 : (occupied ? 1.5 : 0);
+      car.lightFar.intensity = isMine ? 1.5 : 0;
+      car.driverAvatar.visible = occupied && !isMine;
+    }
+
+    function enterCar(idx) {
+      const car = cars[idx];
+      if (!car) return;
+      if (car.driverId && car.driverId !== myId) {
+        showHint('МАШИНА ЗАНЯТА ДРУГОМ');
+        return;
+      }
+
+      player.mode = 'car';
+      player.carIdx = idx;
+      car.driverId = myId;
+      car.exteriorCabin.visible = false;
+
+      // Переносим салон и камеру в выбранную машину
+      fpInterior.position.y = car.isSUV ? 0.08 : 0;
+      fpInterior.visible = true;
+      car.mesh.add(fpInterior);
+      car.mesh.add(camera);
+
+      camState.roll = 0;
+      camState.pitch = 0;
+      camState.latX = 0;
+      camState.bobY = 0;
+      camState.lookYaw = 0;
+      camState.prevSpeed = car.speed;
+
+      controlsWalkEl.style.display = 'none';
+      controlsCarEl.style.display = 'flex';
+      updateCarLightsVisual(car);
+      showHint('В САЛОНЕ: ' + car.name);
+      sendMyState(false);
+    }
+
+    function exitCar() {
+      if (player.mode !== 'car' || player.carIdx < 0) return;
+      const car = cars[player.carIdx];
+      const exitedIdx = player.carIdx;
+
+      // Ставим игрока слева от водительской двери
+      const sideX = car.x - Math.cos(car.rotY) * 1.65;
+      const sideZ = car.z + Math.sin(car.rotY) * 1.65;
+
+      car.driverId = null;
+      car.speed = 0;
+      car.angVel = 0;
+      car.braking = false;
+      car.exteriorCabin.visible = true;
+      fpInterior.visible = false;
+
+      player.mode = 'walk';
+      player.carIdx = -1;
+      player.x = sideX;
+      player.z = sideZ;
+      player.yaw = car.rotY;
+      player.pitch = 0;
+
+      // Выталкиваем игрока, если дверь была вплотную к дереву/домику
+      resolvePlayerCollisions();
+
+      scene.add(camera);
+      controlsCarEl.style.display = 'none';
+      controlsWalkEl.style.display = 'flex';
+      updateCarLightsVisual(car);
+
+      // Сразу фиксируем координаты припаркованной машины у друга
+      sendCarPark(exitedIdx);
+      sendMyState(false);
+    }
+
+    // ==========================================
+    // 8. СИСТЕМА КОЛЛИЗИЙ (МАШИНЫ, ДЕРЕВЬЯ, ДОМИК, ИГРОК)
+    // ==========================================
+    function circleVsCirclePush(ax, az, ar, bx, bz, br) {
+      const dx = ax - bx;
+      const dz = az - bz;
+      const minD = ar + br;
+      const distSq = dx * dx + dz * dz;
+      if (distSq >= minD * minD) return null;
+      const dist = Math.sqrt(distSq) || 0.0001;
+      const depth = minD - dist;
+      const nx = dx / dist;
+      const nz = dz / dist;
+      return { px: nx * depth, pz: nz * depth, nx, nz, depth };
+    }
+
+    function circleVsAABBPush(cx, cz, cr, box) {
+      const closestX = Math.max(box.minX, Math.min(cx, box.maxX));
+      const closestZ = Math.max(box.minZ, Math.min(cz, box.maxZ));
+      const dx = cx - closestX;
+      const dz = cz - closestZ;
+      const distSq = dx * dx + dz * dz;
+      if (distSq >= cr * cr) return null;
+
+      if (distSq > 0.00001) {
+        const dist = Math.sqrt(distSq);
+        const depth = cr - dist;
+        const nx = dx / dist;
+        const nz = dz / dist;
+        return { px: nx * depth, pz: nz * depth, nx, nz, depth };
+      }
+      // Центр попал внутрь бокса — выталкиваем через ближайшую грань
+      const dLeft = cx - box.minX;
+      const dRight = box.maxX - cx;
+      const dMinZ = cz - box.minZ;
+      const dMaxZ = box.maxZ - cz;
+      const m = Math.min(dLeft, dRight, dMinZ, dMaxZ);
+      if (m === dLeft) return { px: -(dLeft + cr), pz: 0, nx: -1, nz: 0, depth: dLeft + cr };
+      if (m === dRight) return { px: dRight + cr, pz: 0, nx: 1, nz: 0, depth: dRight + cr };
+      if (m === dMinZ) return { px: 0, pz: -(dMinZ + cr), nx: 0, nz: -1, depth: dMinZ + cr };
+      return { px: 0, pz: dMaxZ + cr, nx: 0, nz: 1, depth: dMaxZ + cr };
+    }
+
+    function getCarSpheres(car) {
+      const s = Math.sin(car.rotY);
+      const c = Math.cos(car.rotY);
+      const off = 1.15;
+      const r = 0.92;
+      return [
+        { x: car.x - s * off, z: car.z - c * off, r },
+        { x: car.x + s * off, z: car.z + c * off, r }
+      ];
+    }
+
+    function resolveCarCollisions(car) {
+      const fwdX = -Math.sin(car.rotY);
+      const fwdZ = -Math.cos(car.rotY);
+      let maxImpact = 0;
+
+      function applyHit(hit) {
+        if (!hit) return;
+        car.x += hit.px;
+        car.z += hit.pz;
+        const vx = fwdX * car.speed;
+        const vz = fwdZ * car.speed;
+        const into = -(vx * hit.nx + vz * hit.nz);
+        if (into > 0) {
+          maxImpact = Math.max(maxImpact, into);
+          // Гасим скорость при столкновении, позволяя скользить вдоль препятствия
+          const factor = Math.max(0.1, 1 - (into / (Math.abs(car.speed) + 0.1)) * 0.85);
+          car.speed *= factor;
+          if (into > 4.5) car.speed *= -0.18;
+        }
+      }
+
+      // 1) Деревья
+      let spheres = getCarSpheres(car);
+      for (let i = 0; i < treeColliders.length; i++) {
+        const t = treeColliders[i];
+        if (Math.abs(t.z - car.z) > 6 || Math.abs(t.x - car.x) > 6) continue;
+        for (const sp of spheres) {
+          const hit = circleVsCirclePush(sp.x, sp.z, sp.r, t.x, t.z, t.r);
+          if (hit) {
+            applyHit(hit);
+            spheres = getCarSpheres(car);
+          }
+        }
+      }
+
+      // 2) Домик (AABB)
+      for (const box of boxColliders) {
+        for (const sp of spheres) {
+          const hit = circleVsAABBPush(sp.x, sp.z, sp.r, box);
+          if (hit) {
+            applyHit(hit);
+            spheres = getCarSpheres(car);
+          }
+        }
+      }
+
+      // 3) Другие машины (капсула против капсулы)
+      for (let j = 0; j < cars.length; j++) {
+        if (j === car.id) continue;
+        const other = cars[j];
+        if (Math.abs(other.z - car.z) > 6 || Math.abs(other.x - car.x) > 6) continue;
+        const otherSpheres = getCarSpheres(other);
+        for (const sp of spheres) {
+          for (const osp of otherSpheres) {
+            const hit = circleVsCirclePush(sp.x, sp.z, sp.r, osp.x, osp.z, osp.r);
+            if (hit) {
+              applyHit(hit);
+              spheres = getCarSpheres(car);
+            }
+          }
+        }
+      }
+
+      if (maxImpact > 2.2) {
+        camState.shake = Math.min(0.11, camState.shake + maxImpact * 0.009);
+      }
+    }
+
+    function resolvePlayerCollisions() {
+      const pr = 0.42;
+      // Деревья
+      for (let i = 0; i < treeColliders.length; i++) {
+        const t = treeColliders[i];
+        if (Math.abs(t.z - player.z) > 4 || Math.abs(t.x - player.x) > 4) continue;
+        const hit = circleVsCirclePush(player.x, player.z, pr, t.x, t.z, t.r);
+        if (hit) { player.x += hit.px; player.z += hit.pz; }
+      }
+      // Домик
+      for (const box of boxColliders) {
+        const hit = circleVsAABBPush(player.x, player.z, pr, box);
+        if (hit) { player.x += hit.px; player.z += hit.pz; }
+      }
+      // Все 3 машины
+      for (const car of cars) {
+        if (Math.abs(car.z - player.z) > 5 || Math.abs(car.x - player.x) > 5) continue;
+        for (const sp of getCarSpheres(car)) {
+          const hit = circleVsCirclePush(player.x, player.z, pr, sp.x, sp.z, sp.r);
+          if (hit) { player.x += hit.px; player.z += hit.pz; }
+        }
+      }
+    }
+
+    // ==========================================
+    // 9. УПРАВЛЕНИЕ (IPHONE МУЛЬТИТАЧ + КЛАВИАТУРА)
+    // ==========================================
+    const input = {
+      left: false, right: false, gas: false, brake: false,
+      wFwd: false, wBack: false, wLeft: false, wRight: false
+    };
+
+    function bindHoldBtn(id, key) {
       const el = document.getElementById(id);
       const onDown = (e) => { e.preventDefault(); input[key] = true; el.classList.add('active'); };
       const onUp = (e) => { e.preventDefault(); input[key] = false; el.classList.remove('active'); };
@@ -494,50 +1371,109 @@
       el.addEventListener('mousedown', onDown);
       window.addEventListener('mouseup', () => { input[key] = false; el.classList.remove('active'); });
     }
-    bindTouchBtn('btn-left', 'left');
-    bindTouchBtn('btn-right', 'right');
-    bindTouchBtn('btn-gas', 'gas');
-    bindTouchBtn('btn-brake', 'brake');
+    bindHoldBtn('btn-left', 'left');
+    bindHoldBtn('btn-right', 'right');
+    bindHoldBtn('btn-gas', 'gas');
+    bindHoldBtn('btn-brake', 'brake');
+    bindHoldBtn('btn-walk-fwd', 'wFwd');
+    bindHoldBtn('btn-walk-back', 'wBack');
+    bindHoldBtn('btn-walk-left', 'wLeft');
+    bindHoldBtn('btn-walk-right', 'wRight');
+
+    let nearestFreeCarIdx = -1;
+    function handleEnterPress(e) {
+      if (e) e.preventDefault();
+      if (player.mode === 'walk' && nearestFreeCarIdx >= 0) {
+        enterCar(nearestFreeCarIdx);
+      }
+    }
+    btnEnterEl.addEventListener('touchstart', handleEnterPress, { passive: false });
+    btnEnterEl.addEventListener('click', handleEnterPress);
+
+    function handleExitPress(e) {
+      if (e) e.preventDefault();
+      exitCar();
+    }
+    btnExitEl.addEventListener('touchstart', handleExitPress, { passive: false });
+    btnExitEl.addEventListener('click', handleExitPress);
 
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'ArrowLeft' || e.code === 'KeyA') input.left = true;
-      if (e.code === 'ArrowRight' || e.code === 'KeyD') input.right = true;
-      if (e.code === 'ArrowUp' || e.code === 'KeyW') input.gas = true;
-      if (e.code === 'ArrowDown' || e.code === 'KeyS') input.brake = true;
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') { input.left = true; input.wLeft = true; }
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') { input.right = true; input.wRight = true; }
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') { input.gas = true; input.wFwd = true; }
+      if (e.code === 'ArrowDown' || e.code === 'KeyS') { input.brake = true; input.wBack = true; }
+      if (e.code === 'KeyE' || e.code === 'KeyF') {
+        if (player.mode === 'walk') handleEnterPress();
+        else exitCar();
+      }
     });
     window.addEventListener('keyup', (e) => {
-      if (e.code === 'ArrowLeft' || e.code === 'KeyA') input.left = false;
-      if (e.code === 'ArrowRight' || e.code === 'KeyD') input.right = false;
-      if (e.code === 'ArrowUp' || e.code === 'KeyW') input.gas = false;
-      if (e.code === 'ArrowDown' || e.code === 'KeyS') input.brake = false;
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') { input.left = false; input.wLeft = false; }
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') { input.right = false; input.wRight = false; }
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') { input.gas = false; input.wFwd = false; }
+      if (e.code === 'ArrowDown' || e.code === 'KeyS') { input.brake = false; input.wBack = false; }
     });
 
-    let lookYaw = 0;
-    let lastTouchX = null;
+    // Мультитач-обзор свайпом по экрану (не конфликтует с кнопками ходьбы/руля)
+    let lookTouchId = null;
+    let lastLookX = 0;
+    let lastLookY = 0;
+
     renderer.domElement.addEventListener('touchstart', (e) => {
-      if (e.touches.length === 1) lastTouchX = e.touches[0].clientX;
-    }, { passive: true });
-    renderer.domElement.addEventListener('touchmove', (e) => {
-      if (lastTouchX !== null && e.touches.length === 1) {
-        const dx = e.touches[0].clientX - lastTouchX;
-        lastTouchX = e.touches[0].clientX;
-        lookYaw = Math.max(-0.9, Math.min(0.9, lookYaw - dx * 0.004));
+      if (lookTouchId === null && e.changedTouches.length > 0) {
+        const t = e.changedTouches[0];
+        lookTouchId = t.identifier;
+        lastLookX = t.clientX;
+        lastLookY = t.clientY;
       }
     }, { passive: true });
-    renderer.domElement.addEventListener('touchend', () => { lastTouchX = null; });
+
+    renderer.domElement.addEventListener('touchmove', (e) => {
+      if (lookTouchId === null) return;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (t.identifier === lookTouchId) {
+          const dx = t.clientX - lastLookX;
+          const dy = t.clientY - lastLookY;
+          lastLookX = t.clientX;
+          lastLookY = t.clientY;
+
+          if (player.mode === 'walk') {
+            player.yaw -= dx * 0.0055;
+            player.pitch = Math.max(-0.55, Math.min(0.55, player.pitch - dy * 0.004));
+          } else {
+            camState.lookYaw = Math.max(-0.95, Math.min(0.95, camState.lookYaw - dx * 0.0045));
+          }
+          break;
+        }
+      }
+    }, { passive: true });
+
+    function endLookTouch(e) {
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === lookTouchId) {
+          lookTouchId = null;
+          break;
+        }
+      }
+    }
+    renderer.domElement.addEventListener('touchend', endLookTouch, { passive: true });
+    renderer.domElement.addEventListener('touchcancel', endLookTouch, { passive: true });
 
     // ==========================================
-    // 6. ПЛАВНЫЙ ОНЛАЙН (MQTT OVER WSS + DEAD RECKONING)
+    // 10. ОНЛАЙН (MQTT OVER WSS • V4 ПЕШКОМ + 3 ОБЩИЕ МАШИНЫ)
     // ==========================================
     const myId = 'p' + Math.random().toString(36).slice(2, 7);
-    const TOPIC_BASE = 'ivandronick/winterdrive98/v3/';
+    const TOPIC_BASE = 'ivandronick/winterdrive98/v4/';
     const decoder = new TextDecoder();
 
+    const remotePlayers = new Map();
     let mqttClient = null;
     let currentTopic = null;
     let isConnected = false;
     let lastSendTime = 0;
     let lastBrakeSent = false;
+    let lastTouchedCarIdx = -1;
 
     const lobbyEl = document.getElementById('lobby');
     const lobbyStatus = document.getElementById('lobby-status');
@@ -548,27 +1484,37 @@
     const friendDistEl = document.getElementById('friend-dist');
     const btnTp = document.getElementById('btn-tp');
 
-    // Состояние физики игрока вынесено выше, чтобы отправлять скорость и поворот по сети
-    let speed = 0;
-    let steerAngle = 0;
-    let currentAngVel = 0;
-
     function sendMyState(isTeleport = false) {
       if (!mqttClient || !isConnected || !currentTopic) return;
-      // Супер-компактный формат: id|x|z|rotY|speed|angVel|brake|tp
-      const payload = [
-        myId,
-        playerCar.position.x.toFixed(2),
-        playerCar.position.z.toFixed(2),
-        playerCar.rotation.y.toFixed(3),
-        speed.toFixed(2),
-        currentAngVel.toFixed(3),
-        input.brake ? 1 : 0,
-        isTeleport ? 1 : 0
-      ].join('|');
-
+      let payload = '';
+      if (player.mode === 'car' && player.carIdx >= 0) {
+        const c = cars[player.carIdx];
+        lastTouchedCarIdx = player.carIdx;
+        // P|id|1|carIdx|x|z|rotY|speed|angVel|brake|tp
+        payload = [
+          'P', myId, 1, player.carIdx,
+          c.x.toFixed(2), c.z.toFixed(2), c.rotY.toFixed(3),
+          c.speed.toFixed(2), c.angVel.toFixed(3),
+          c.braking ? 1 : 0, isTeleport ? 1 : 0
+        ].join('|');
+        lastBrakeSent = c.braking;
+      } else {
+        // P|id|0|-1|x|z|yaw|walkSpeed|0|0|tp
+        payload = [
+          'P', myId, 0, -1,
+          player.x.toFixed(2), player.z.toFixed(2), player.yaw.toFixed(3),
+          player.walkSpeed.toFixed(2), '0', '0', isTeleport ? 1 : 0
+        ].join('|');
+      }
       mqttClient.publish(currentTopic, payload, { qos: 0 });
-      lastBrakeSent = input.brake;
+    }
+
+    function sendCarPark(carIdx) {
+      if (!mqttClient || !isConnected || !currentTopic) return;
+      const c = cars[carIdx];
+      if (!c) return;
+      const payload = ['C', myId, carIdx, c.x.toFixed(2), c.z.toFixed(2), c.rotY.toFixed(3)].join('|');
+      mqttClient.publish(currentTopic, payload, { qos: 0 });
     }
 
     function updateOnlineHUD() {
@@ -594,20 +1540,20 @@
         lobbyStatus.textContent = 'Ошибка: не загрузилась библиотека сети. Обнови страницу.';
         return;
       }
-
       if (mqttClient) {
         try { mqttClient.end(true); } catch (_) {}
       }
-      for (const p of remotePlayers.values()) scene.remove(p.mesh);
+      for (const p of remotePlayers.values()) scene.remove(p.char.root);
       remotePlayers.clear();
+
+      // Разводим точки спавна хоста и гостя у домика
+      player.x = isHost ? 1.4 : 3.2;
+      player.z = 15.2;
+      player.yaw = 0.12;
 
       const brokerUrl = serverSelect.value;
       currentTopic = TOPIC_BASE + code;
       lobbyStatus.textContent = 'Подключаемся к серверу...';
-
-      if (!isHost) {
-        playerCar.position.set(roadCenterX(0) + 2.2, 0, 0);
-      }
 
       const failedTimer = setTimeout(() => {
         if (!isConnected) {
@@ -641,61 +1587,123 @@
       mqttClient.on('message', (_topic, message) => {
         const text = typeof message === 'string' ? message : decoder.decode(message);
         const parts = text.split('|');
-        if (parts.length < 7) return;
-
-        const id = parts[0];
+        const type = parts[0];
+        const id = parts[1];
         if (!id || id === myId) return;
 
-        const x = parseFloat(parts[1]);
-        const z = parseFloat(parts[2]);
-        const r = parseFloat(parts[3]);
-        const s = parseFloat(parts[4]);
-        const w = parseFloat(parts[5]);
-        const b = parts[6] === '1';
-        const tp = parts[7] === '1';
+        // Синхронизация припаркованной машины
+        if (type === 'C' && parts.length >= 6) {
+          const cIdx = parseInt(parts[2], 10);
+          const cx = parseFloat(parts[3]);
+          const cz = parseFloat(parts[4]);
+          const cr = parseFloat(parts[5]);
+          const c = cars[cIdx];
+          if (c && c.driverId !== myId && !Number.isNaN(cx)) {
+            if (c.driverId === id) c.driverId = null;
+            c.x = c.predX = cx;
+            c.z = c.predZ = cz;
+            c.rotY = c.predRotY = cr;
+            c.speed = 0;
+            c.angVel = 0;
+            c.braking = false;
+            c.mesh.position.set(cx, 0, cz);
+            c.mesh.rotation.y = cr;
+            updateCarLightsVisual(c);
+          }
+          return;
+        }
 
-        if (Number.isNaN(x) || Number.isNaN(z) || Number.isNaN(r)) return;
+        if (type !== 'P' || parts.length < 10) return;
+        const mode = parts[2] === '1' ? 'car' : 'walk';
+        const cIdx = parseInt(parts[3], 10);
+        const x = parseFloat(parts[4]);
+        const z = parseFloat(parts[5]);
+        const rot = parseFloat(parts[6]);
+        const spd = parseFloat(parts[7]);
+        const ang = parseFloat(parts[8]);
+        const brk = parts[9] === '1';
+        const tp = parts[10] === '1';
+        if (Number.isNaN(x) || Number.isNaN(z) || Number.isNaN(rot)) return;
 
         const now = performance.now();
         let p = remotePlayers.get(id);
+        const isNew = !p;
 
         if (!p) {
-          const color = carColors[remotePlayers.size % carColors.length];
-          const created = createRemoteCar(color);
-          created.mesh.position.set(x, 0, z);
-          created.mesh.rotation.y = r;
+          const color = jacketColors[remotePlayers.size % jacketColors.length];
+          const ch = createCharacterMesh(color);
+          ch.root.position.set(x, 0, z);
+          ch.root.rotation.y = rot;
+          scene.add(ch.root);
           p = {
-            mesh: created.mesh,
-            tailMat: created.tailMat,
+            char: ch,
+            mode,
+            carIdx: -1,
             predX: x,
             predZ: z,
-            predRotY: r,
-            speed: s,
-            angVel: w,
-            braking: b,
+            predRotY: rot,
+            speed: spd,
+            walkPhase: 0,
             lastSeen: now,
             avgGap: 100
           };
           remotePlayers.set(id, p);
           updateOnlineHUD();
+          // Новичку отправляем позицию машины, которую мы передвигали
+          if (lastTouchedCarIdx >= 0 && cars[lastTouchedCarIdx].driverId === null) {
+            sendCarPark(lastTouchedCarIdx);
+          }
         } else {
           const gap = now - p.lastSeen;
-          if (gap > 10 && gap < 3000) {
-            p.avgGap = p.avgGap * 0.75 + gap * 0.25;
-          }
+          if (gap > 10 && gap < 3000) p.avgGap = p.avgGap * 0.75 + gap * 0.25;
           p.lastSeen = now;
+        }
+
+        // Если друг сменил машину или вышел — освобождаем старую
+        if (p.carIdx >= 0 && (mode !== 'car' || p.carIdx !== cIdx)) {
+          const oldCar = cars[p.carIdx];
+          if (oldCar && oldCar.driverId === id) {
+            oldCar.driverId = null;
+            oldCar.speed = 0;
+            oldCar.angVel = 0;
+            oldCar.braking = false;
+            updateCarLightsVisual(oldCar);
+          }
+          p.carIdx = -1;
+        }
+
+        p.mode = mode;
+
+        if (mode === 'car' && cIdx >= 0 && cIdx < cars.length) {
+          p.char.root.visible = false;
+          const car = cars[cIdx];
+          if (car.driverId !== myId) {
+            car.driverId = id;
+            p.carIdx = cIdx;
+            car.predX = x;
+            car.predZ = z;
+            car.predRotY = rot;
+            car.speed = spd;
+            car.angVel = ang;
+            car.braking = brk;
+            const jumpDist = Math.hypot(x - car.x, z - car.z);
+            if (isNew || tp || jumpDist > 35) {
+              car.x = x; car.z = z; car.rotY = rot;
+              car.mesh.position.set(x, 0, z);
+              car.mesh.rotation.y = rot;
+            }
+            updateCarLightsVisual(car);
+          }
+        } else {
+          p.char.root.visible = true;
           p.predX = x;
           p.predZ = z;
-          p.predRotY = r;
-          p.speed = s;
-          p.angVel = w;
-          p.braking = b;
-
-          // Если друг телепортировался или разрыв слишком большой — ставим сразу без полета
-          const jumpDist = Math.hypot(x - p.mesh.position.x, z - p.mesh.position.z);
-          if (tp || jumpDist > 35) {
-            p.mesh.position.set(x, 0, z);
-            p.mesh.rotation.y = r;
+          p.predRotY = rot;
+          p.speed = spd;
+          const jumpDist = Math.hypot(x - p.char.root.position.x, z - p.char.root.position.z);
+          if (isNew || tp || jumpDist > 25) {
+            p.char.root.position.set(x, 0, z);
+            p.char.root.rotation.y = rot;
           }
         }
       });
@@ -704,13 +1712,11 @@
         netStatusEl.textContent = 'ПЕРЕПОДКЛЮЧЕНИЕ...';
         netStatusEl.style.color = '#ffd166';
       });
-
       mqttClient.on('offline', () => {
         isConnected = false;
         netStatusEl.textContent = 'НЕТ СЕТИ...';
         netStatusEl.style.color = '#ff6b6b';
       });
-
       mqttClient.on('error', () => {
         lobbyStatus.textContent = 'Ошибка сервера. Попробуйте другой сервер!';
       });
@@ -735,81 +1741,247 @@
       netStatusEl.textContent = 'СОЛО';
     };
 
-    // Телепорт позади машины друга
+    // Телепорт к другу (работает и пешком, и в машине)
     btnTp.onclick = () => {
       const first = remotePlayers.values().next().value;
       if (!first) return;
-      const rot = first.mesh.rotation.y;
-      playerCar.position.set(
-        first.mesh.position.x + Math.sin(rot) * 7,
-        0,
-        first.mesh.position.z + Math.cos(rot) * 7
-      );
-      playerCar.rotation.y = rot;
-      speed = 0;
-      currentAngVel = 0;
+      let tx, tz, trot;
+      if (first.mode === 'car' && first.carIdx >= 0) {
+        const fc = cars[first.carIdx];
+        tx = fc.x; tz = fc.z; trot = fc.rotY;
+      } else {
+        tx = first.char.root.position.x;
+        tz = first.char.root.position.z;
+        trot = first.char.root.rotation.y;
+      }
+
+      if (player.mode === 'car' && player.carIdx >= 0) {
+        const c = cars[player.carIdx];
+        c.x = tx + Math.sin(trot) * 7.5;
+        c.z = tz + Math.cos(trot) * 7.5;
+        c.rotY = trot;
+        c.speed = 0;
+        c.angVel = 0;
+        c.mesh.position.set(c.x, 0, c.z);
+        c.mesh.rotation.y = c.rotY;
+      } else {
+        player.x = tx + 2.2;
+        player.z = tz + 2.2;
+        player.yaw = trot;
+      }
       sendMyState(true);
       lastSendTime = performance.now();
     };
 
     // ==========================================
-    // 7. ФИЗИКА ТАЧКИ И ИГРОВОЙ ЦИКЛ
+    // 11. ИГРОВОЙ ЦИКЛ (ФИЗИКА, ПЛАВНАЯ КАМЕРА, СЕТЬ)
     // ==========================================
-    let time = 0;
     const speedEl = document.getElementById('speed-display');
     const distEl = document.getElementById('dist-display');
 
+    let totalTime = 0;
     let lastTime = performance.now();
+
     function animate(now) {
       requestAnimationFrame(animate);
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
-      time += dt;
+      totalTime += dt;
 
-      const accel = 14;
-      const maxSpeed = 28;
-      if (input.gas) speed += accel * dt;
-      else if (input.brake) speed -= accel * 1.4 * dt;
-      else speed *= (1 - 1.2 * dt);
-
-      speed = Math.max(-8, Math.min(maxSpeed, speed));
-
-      const targetSteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
-      steerAngle += (targetSteer - steerAngle) * Math.min(1, dt * 8);
-
-      currentAngVel = 0;
-      if (Math.abs(speed) > 0.2) {
-        const dir = speed >= 0 ? 1 : -1;
-        currentAngVel = steerAngle * 1.35 * dir * Math.min(1, Math.abs(speed) / 6);
-        playerCar.rotation.y += currentAngVel * dt;
-      }
-
-      playerCar.position.x -= Math.sin(playerCar.rotation.y) * speed * dt;
-      playerCar.position.z -= Math.cos(playerCar.rotation.y) * speed * dt;
-
+      let focusX = player.x;
+      let focusZ = player.z;
+      let focusSpeed = 0;
       let looped = false;
-      if (playerCar.position.z < -1550) {
-        playerCar.position.z = 0;
-        playerCar.position.x = roadCenterX(0);
-        looped = true;
+
+      // ---------- РЕЖИМ: ПЕШКОМ ----------
+      if (player.mode === 'walk') {
+        const moveF = (input.wFwd ? 1 : 0) - (input.wBack ? 1 : 0);
+        const moveS = (input.wRight ? 1 : 0) - (input.wLeft ? 1 : 0);
+        const walkMax = 5.4;
+
+        let vx = 0, vz = 0;
+        if (moveF !== 0 || moveS !== 0) {
+          const norm = 1 / Math.hypot(moveF, moveS);
+          const mf = moveF * norm;
+          const ms = moveS * norm;
+          const sinY = Math.sin(player.yaw);
+          const cosY = Math.cos(player.yaw);
+          vx = (-sinY * mf + cosY * ms) * walkMax;
+          vz = (-cosY * mf - sinY * ms) * walkMax;
+          player.walkSpeed = walkMax;
+          player.walkPhase += dt * 9.5;
+        } else {
+          player.walkSpeed = 0;
+        }
+
+        player.x += vx * dt;
+        player.z += vz * dt;
+        resolvePlayerCollisions();
+
+        // Плавный шаг камеры пешком
+        const targetBob = player.walkSpeed > 0.1 ? Math.sin(player.walkPhase) * 0.055 : 0;
+        camState.bobY += (targetBob - camState.bobY) * (1 - Math.exp(-12 * dt));
+
+        camera.position.set(player.x, 1.66 + camState.bobY, player.z);
+        camera.rotation.set(player.pitch, player.yaw, 0);
+
+        focusX = player.x;
+        focusZ = player.z;
+
+        // Ищем ближайшую машину для кнопки "СЕСТЬ"
+        let bestIdx = -1;
+        let bestDist = 4.0;
+        for (let i = 0; i < cars.length; i++) {
+          const d = Math.hypot(cars[i].x - player.x, cars[i].z - player.z);
+          if (d < bestDist) {
+            bestDist = d;
+            bestIdx = i;
+          }
+        }
+        if (bestIdx >= 0) {
+          const c = cars[bestIdx];
+          btnEnterEl.style.display = 'flex';
+          if (c.driverId && c.driverId !== myId) {
+            nearestFreeCarIdx = -1;
+            btnEnterEl.textContent = 'ЗАНЯТО';
+            btnEnterEl.classList.add('disabled');
+          } else {
+            nearestFreeCarIdx = bestIdx;
+            btnEnterEl.textContent = 'СЕСТЬ (' + c.name.split(' ')[0] + ')';
+            btnEnterEl.classList.remove('disabled');
+          }
+        } else {
+          nearestFreeCarIdx = -1;
+          btnEnterEl.style.display = 'none';
+        }
+
+        speedEl.textContent = 'ПЕШКОМ';
+        distEl.textContent = (Math.max(0, -player.z) / 1000).toFixed(2) + ' КМ';
       }
 
-      // Умная отправка координат: чаще в движении (~13 раз/сек), реже на стоянке
+      // ---------- РЕЖИМ: ЗА РУЛЕМ ----------
+      else if (player.mode === 'car' && player.carIdx >= 0) {
+        const car = cars[player.carIdx];
+        const accel = car.isSUV ? 13.5 : 15.0;
+        const maxSpeed = car.isSUV ? 26 : 29;
+
+        if (input.gas) car.speed += accel * dt;
+        else if (input.brake) car.speed -= accel * 1.45 * dt;
+        else car.speed *= Math.max(0, 1 - 1.15 * dt);
+
+        car.speed = Math.max(-8.5, Math.min(maxSpeed, car.speed));
+        car.braking = input.brake;
+
+        const targetSteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+        car.steerAngle += (targetSteer - car.steerAngle) * (1 - Math.exp(-8.5 * dt));
+
+        car.angVel = 0;
+        if (Math.abs(car.speed) > 0.2) {
+          const dir = car.speed >= 0 ? 1 : -1;
+          const turnScale = Math.min(1, Math.abs(car.speed) / 5.5);
+          car.angVel = car.steerAngle * 1.38 * dir * turnScale;
+          car.rotY += car.angVel * dt;
+        }
+
+        car.x -= Math.sin(car.rotY) * car.speed * dt;
+        car.z -= Math.cos(car.rotY) * car.speed * dt;
+
+        // Коллизии машины с деревьями, домиком и другими машинами
+        resolveCarCollisions(car);
+
+        // Зацикливание в самом конце 2.4 км трассы
+        if (car.z < ROAD_END_Z + 40) {
+          car.z = -16;
+          car.x = roadCenterX(-16);
+          car.rotY = 0;
+          looped = true;
+        }
+
+        car.mesh.position.set(car.x, 0, car.z);
+        car.mesh.rotation.y = car.rotY;
+
+        // Вращение руля, колес, стрелки спидометра и дворников
+        steeringWheel.rotation.z = car.steerAngle * 1.15;
+        for (const fp of car.frontPivots) fp.rotation.y = car.steerAngle * 0.42;
+        const wheelSpin = (car.speed * dt) / (car.isSUV ? 0.36 : 0.32);
+        for (const wm of car.wheelMeshes) wm.rotation.x -= wheelSpin;
+
+        const speedRatio = Math.min(1, Math.abs(car.speed) / maxSpeed);
+        speedNeedlePivot.rotation.z = 1.1 - speedRatio * 2.2;
+
+        // Уютная работа дворников
+        const wipe = Math.sin(totalTime * 2.6);
+        const wipeAngle = -0.35 + (wipe * 0.5 + 0.5) * 1.15;
+        wiperL.rotation.z = -wipeAngle;
+        wiperR.rotation.z = -wipeAngle;
+
+        updateCarLightsVisual(car);
+
+        // ПЛАВНАЯ ПОДВЕСКА И КАЧАНИЕ КАМЕРЫ
+        const smoothK = 1 - Math.exp(-5.5 * dt);
+        const fastK = 1 - Math.exp(-9.0 * dt);
+
+        camState.driveDist += Math.abs(car.speed) * dt;
+        const accelDelta = (car.speed - camState.prevSpeed) / Math.max(0.008, dt);
+        camState.prevSpeed = car.speed;
+
+        // Легкий клевок при разгоне/торможении + крен в поворотах + мягкие волны подвески
+        const spdFactor = Math.min(1, Math.abs(car.speed) / 9);
+        const targetPitch = Math.max(-0.045, Math.min(0.045, accelDelta * 0.0022));
+        const targetRoll =
+          -car.steerAngle * (car.speed / maxSpeed) * 0.048 +
+          Math.sin(camState.driveDist * 0.24) * 0.009 * spdFactor;
+        const targetLatX = car.steerAngle * (car.speed / maxSpeed) * 0.032;
+        const targetBobY =
+          (Math.sin(camState.driveDist * 0.42) * 0.015 +
+           Math.sin(camState.driveDist * 0.17) * 0.010) * spdFactor;
+
+        camState.pitch += (targetPitch - camState.pitch) * smoothK;
+        camState.roll += (targetRoll - camState.roll) * smoothK;
+        camState.latX += (targetLatX - camState.latX) * smoothK;
+        camState.bobY += (targetBobY - camState.bobY) * smoothK;
+
+        if (lookTouchId === null) {
+          camState.lookYaw *= Math.exp(-6.0 * dt);
+        }
+
+        // Затухание встряски от столкновения
+        camState.shake *= Math.exp(-8.5 * dt);
+        const shakeX = (Math.random() - 0.5) * camState.shake;
+        const shakeY = (Math.random() - 0.5) * camState.shake;
+
+        camera.position.set(-0.36 + camState.latX + shakeX, car.eyeY + camState.bobY + shakeY, 0.12);
+        camera.rotation.set(camState.pitch, camState.lookYaw, camState.roll);
+
+        player.x = car.x;
+        player.z = car.z;
+        focusX = car.x;
+        focusZ = car.z;
+        focusSpeed = car.speed;
+
+        speedEl.textContent = Math.round(Math.abs(car.speed) * 3.6) + ' КМ/Ч';
+        distEl.textContent = (Math.max(0, -car.z) / 1000).toFixed(2) + ' КМ';
+      }
+
+      // ---------- ОТПРАВКА СОСТОЯНИЯ ПО СЕТИ ----------
       if (isConnected) {
-        const isMoving = Math.abs(speed) > 0.15 || Math.abs(currentAngVel) > 0.01;
-        const sendInterval = isMoving ? 75 : 350;
-        if (looped || input.brake !== lastBrakeSent || now - lastSendTime >= sendInterval) {
+        let isMoving = false;
+        let brakeChanged = false;
+        if (player.mode === 'car' && player.carIdx >= 0) {
+          const c = cars[player.carIdx];
+          isMoving = Math.abs(c.speed) > 0.12 || Math.abs(c.angVel) > 0.01;
+          brakeChanged = c.braking !== lastBrakeSent;
+        } else {
+          isMoving = player.walkSpeed > 0.1;
+        }
+        const sendInterval = isMoving ? 75 : 320;
+        if (looped || brakeChanged || now - lastSendTime >= sendInterval) {
           sendMyState(looped);
           lastSendTime = now;
         }
       }
 
-      steeringWheel.rotation.z = steerAngle * 1.1;
-      camera.position.y = 1.18 + Math.sin(time * 22) * Math.min(0.015, Math.abs(speed) * 0.0007);
-      camera.rotation.y += (lookYaw - camera.rotation.y) * 0.15;
-      if (lastTouchX === null) lookYaw *= 0.92;
-
-      // Плавное предсказание (Dead Reckoning) + сглаживание машин друзей
+      // ---------- ОБНОВЛЕНИЕ ДРУЗЕЙ И ИХ МАШИН (DEAD RECKONING) ----------
       const posSmooth = 1 - Math.exp(-10 * dt);
       const rotSmooth = 1 - Math.exp(-12 * dt);
       let nearestDist = Infinity;
@@ -817,33 +1989,76 @@
 
       for (const [id, p] of remotePlayers.entries()) {
         const age = (now - p.lastSeen) / 1000;
-        if (age > 7.0) {
-          scene.remove(p.mesh);
+        if (age > 7.5) {
+          if (p.carIdx >= 0 && cars[p.carIdx].driverId === id) {
+            cars[p.carIdx].driverId = null;
+            cars[p.carIdx].speed = 0;
+            cars[p.carIdx].angVel = 0;
+            updateCarLightsVisual(cars[p.carIdx]);
+          }
+          scene.remove(p.char.root);
           remotePlayers.delete(id);
           updateOnlineHUD();
           continue;
         }
 
-        // Двигаем предсказанную точку между пакетами по скорости и углу поворота
-        if (age < 1.5) {
-          const damp = age > 0.5 ? Math.max(0, 1 - (age - 0.5)) : 1;
-          p.predRotY += p.angVel * dt * damp;
-          p.predX -= Math.sin(p.predRotY) * p.speed * dt * damp;
-          p.predZ -= Math.cos(p.predRotY) * p.speed * dt * damp;
+        let fx, fz;
+
+        if (p.mode === 'car' && p.carIdx >= 0) {
+          const c = cars[p.carIdx];
+          if (c.driverId === id) {
+            if (age < 1.5) {
+              const damp = age > 0.5 ? Math.max(0, 1 - (age - 0.5)) : 1;
+              c.predRotY += c.angVel * dt * damp;
+              c.predX -= Math.sin(c.predRotY) * c.speed * dt * damp;
+              c.predZ -= Math.cos(c.predRotY) * c.speed * dt * damp;
+            }
+            c.x += (c.predX - c.x) * posSmooth;
+            c.z += (c.predZ - c.z) * posSmooth;
+
+            let dRot = c.predRotY - c.rotY;
+            while (dRot > Math.PI) dRot -= Math.PI * 2;
+            while (dRot < -Math.PI) dRot += Math.PI * 2;
+            c.rotY += dRot * rotSmooth;
+
+            c.mesh.position.set(c.x, 0, c.z);
+            c.mesh.rotation.y = c.rotY;
+
+            // Крутим колеса машины друга
+            const ws = (c.speed * dt) / (c.isSUV ? 0.36 : 0.32);
+            for (const wm of c.wheelMeshes) wm.rotation.x -= ws;
+            for (const fp of c.frontPivots) fp.rotation.y = Math.max(-0.4, Math.min(0.4, c.angVel * 0.3));
+            updateCarLightsVisual(c);
+          }
+          fx = c.x; fz = c.z;
+        } else {
+          // Пеший друг — плавное движение и анимация рук/ног
+          p.char.root.position.x += (p.predX - p.char.root.position.x) * posSmooth;
+          p.char.root.position.z += (p.predZ - p.char.root.position.z) * posSmooth;
+
+          let dRot = p.predRotY - p.char.root.rotation.y;
+          while (dRot > Math.PI) dRot -= Math.PI * 2;
+          while (dRot < -Math.PI) dRot += Math.PI * 2;
+          p.char.root.rotation.y += dRot * rotSmooth;
+
+          if (p.speed > 0.2 && age < 0.8) {
+            p.walkPhase += dt * 9.5;
+            const swing = Math.sin(p.walkPhase) * 0.55;
+            p.char.leftLegPivot.rotation.x = swing;
+            p.char.rightLegPivot.rotation.x = -swing;
+            p.char.leftArmPivot.rotation.x = -swing * 0.7;
+            p.char.rightArmPivot.rotation.x = swing * 0.7;
+          } else {
+            p.char.leftLegPivot.rotation.x *= 0.8;
+            p.char.rightLegPivot.rotation.x *= 0.8;
+            p.char.leftArmPivot.rotation.x *= 0.8;
+            p.char.rightArmPivot.rotation.x *= 0.8;
+          }
+          fx = p.char.root.position.x;
+          fz = p.char.root.position.z;
         }
 
-        // Плавно тянем 3D-модель друга к предсказанной точке
-        p.mesh.position.x += (p.predX - p.mesh.position.x) * posSmooth;
-        p.mesh.position.z += (p.predZ - p.mesh.position.z) * posSmooth;
-
-        let dRot = p.predRotY - p.mesh.rotation.y;
-        while (dRot > Math.PI) dRot -= Math.PI * 2;
-        while (dRot < -Math.PI) dRot += Math.PI * 2;
-        p.mesh.rotation.y += dRot * rotSmooth;
-
-        p.tailMat.color.setHex(p.braking ? 0xff2222 : 0x771111);
-
-        const dist = Math.hypot(p.mesh.position.x - playerCar.position.x, p.mesh.position.z - playerCar.position.z);
+        const dist = Math.hypot(fx - focusX, fz - focusZ);
         if (dist < nearestDist) {
           nearestDist = dist;
           sampleGap = p.avgGap;
@@ -855,17 +2070,14 @@
         netRateEl.textContent = 'ОБН: ' + Math.round(sampleGap) + ' мс';
       }
 
-      // Снег
+      // ---------- ПАДАЮЩИЙ СНЕГ ----------
       const pos = snowSystem.geometry.attributes.position.array;
       for (let i = 0; i < snowCount; i++) {
-        pos[i * 3 + 1] -= (2.5 + Math.abs(speed) * 0.05) * dt;
+        pos[i * 3 + 1] -= (2.4 + Math.abs(focusSpeed) * 0.05) * dt;
         if (pos[i * 3 + 1] < 0) pos[i * 3 + 1] = 16;
       }
       snowSystem.geometry.attributes.position.needsUpdate = true;
-      snowSystem.position.set(playerCar.position.x, 0, playerCar.position.z);
-
-      speedEl.textContent = Math.round(Math.abs(speed) * 3.6) + ' КМ/Ч';
-      distEl.textContent = (Math.abs(playerCar.position.z) / 1000).toFixed(2) + ' КМ';
+      snowSystem.position.set(focusX, 0, focusZ);
 
       renderer.render(scene, camera);
     }
