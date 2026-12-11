@@ -209,6 +209,7 @@
       <div class="hud-box">
         <div id="net-status">ОФФЛАЙН</div>
         <div id="room-display">---</div>
+        <div id="net-rate" style="color:#8aa2c4; font-size:10px; display:none;">ОБН: -- мс</div>
       </div>
       <button id="btn-tp">К ДРУГУ</button>
     </div>
@@ -217,11 +218,12 @@
   <!-- Меню подключения -->
   <div id="lobby">
     <h1>WINTER DRIVE 98</h1>
-    <p>PS1 ONLINE • V2 (WSS)</p>
+    <p>PS1 ONLINE • V3 (SMOOTH)</p>
     <div class="panel">
       <select id="server-select">
-        <option value="wss://broker.emqx.io:8084/mqtt">СЕРВЕР 1 (EMQX — основной)</option>
-        <option value="wss://broker.hivemq.com:8884/mqtt">СЕРВЕР 2 (HiveMQ — запасной)</option>
+        <option value="wss://broker.hivemq.com:8884/mqtt">СЕРВЕР 1 (HiveMQ — быстрый)</option>
+        <option value="wss://broker.emqx.io:8084/mqtt">СЕРВЕР 2 (EMQX — запасной)</option>
+        <option value="wss://test.mosquitto.org:8081">СЕРВЕР 3 (Mosquitto — резерв)</option>
       </select>
       <button class="btn" id="btn-host">Создать комнату</button>
       <div class="row">
@@ -326,7 +328,6 @@
       scene.add(g);
     }
 
-    // Кладем геометрию дороги сразу горизонтально, чтобы повороты стыковались ровно
     const segLen = 8;
     const roadSegGeo = new THREE.PlaneGeometry(11.5, segLen + 1.0);
     roadSegGeo.rotateX(-Math.PI / 2);
@@ -464,7 +465,7 @@
       const headR = headL.clone();
       headR.position.x = 0.6;
 
-      const tailMat = new THREE.MeshBasicMaterial({ color: 0xaa1111 });
+      const tailMat = new THREE.MeshBasicMaterial({ color: 0x771111 });
       const tailL = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.18, 0.1), tailMat);
       tailL.position.set(-0.6, 0.68, 2.02);
       const tailR = tailL.clone();
@@ -526,34 +527,48 @@
     renderer.domElement.addEventListener('touchend', () => { lastTouchX = null; });
 
     // ==========================================
-    // 6. НАДЕЖНЫЙ ОНЛАЙН (MQTT OVER WSS)
+    // 6. ПЛАВНЫЙ ОНЛАЙН (MQTT OVER WSS + DEAD RECKONING)
     // ==========================================
-    const myId = 'p_' + Math.random().toString(36).slice(2, 9);
-    const TOPIC_BASE = 'ivandronick/winterdrive98/v2/';
+    const myId = 'p' + Math.random().toString(36).slice(2, 7);
+    const TOPIC_BASE = 'ivandronick/winterdrive98/v3/';
     const decoder = new TextDecoder();
 
     let mqttClient = null;
     let currentTopic = null;
     let isConnected = false;
+    let lastSendTime = 0;
+    let lastBrakeSent = false;
 
     const lobbyEl = document.getElementById('lobby');
     const lobbyStatus = document.getElementById('lobby-status');
     const serverSelect = document.getElementById('server-select');
     const netStatusEl = document.getElementById('net-status');
     const roomDisplayEl = document.getElementById('room-display');
+    const netRateEl = document.getElementById('net-rate');
     const friendDistEl = document.getElementById('friend-dist');
     const btnTp = document.getElementById('btn-tp');
 
-    function sendMyState() {
+    // Состояние физики игрока вынесено выше, чтобы отправлять скорость и поворот по сети
+    let speed = 0;
+    let steerAngle = 0;
+    let currentAngVel = 0;
+
+    function sendMyState(isTeleport = false) {
       if (!mqttClient || !isConnected || !currentTopic) return;
-      const payload = JSON.stringify({
-        id: myId,
-        x: Math.round(playerCar.position.x * 100) / 100,
-        z: Math.round(playerCar.position.z * 100) / 100,
-        r: Math.round(playerCar.rotation.y * 1000) / 1000,
-        b: input.brake ? 1 : 0
-      });
+      // Супер-компактный формат: id|x|z|rotY|speed|angVel|brake|tp
+      const payload = [
+        myId,
+        playerCar.position.x.toFixed(2),
+        playerCar.position.z.toFixed(2),
+        playerCar.rotation.y.toFixed(3),
+        speed.toFixed(2),
+        currentAngVel.toFixed(3),
+        input.brake ? 1 : 0,
+        isTeleport ? 1 : 0
+      ].join('|');
+
       mqttClient.publish(currentTopic, payload, { qos: 0 });
+      lastBrakeSent = input.brake;
     }
 
     function updateOnlineHUD() {
@@ -564,11 +579,13 @@
         netStatusEl.style.color = '#66ff99';
         btnTp.style.display = 'inline-block';
         friendDistEl.style.display = 'block';
+        netRateEl.style.display = 'block';
       } else {
         netStatusEl.textContent = 'ЖДЕМ ДРУГА';
         netStatusEl.style.color = '#ffd166';
         btnTp.style.display = 'none';
         friendDistEl.style.display = 'none';
+        netRateEl.style.display = 'none';
       }
     }
 
@@ -581,6 +598,8 @@
       if (mqttClient) {
         try { mqttClient.end(true); } catch (_) {}
       }
+      for (const p of remotePlayers.values()) scene.remove(p.mesh);
+      remotePlayers.clear();
 
       const brokerUrl = serverSelect.value;
       currentTopic = TOPIC_BASE + code;
@@ -590,9 +609,9 @@
         playerCar.position.set(roadCenterX(0) + 2.2, 0, 0);
       }
 
-      let failedTimer = setTimeout(() => {
+      const failedTimer = setTimeout(() => {
         if (!isConnected) {
-          lobbyStatus.textContent = 'Долго нет ответа. Попробуй переключить на СЕРВЕР 2!';
+          lobbyStatus.textContent = 'Долго нет ответа. Выберите другой сервер из списка!';
         }
       }, 7000);
 
@@ -615,41 +634,70 @@
           roomDisplayEl.textContent = 'КОД: ' + code;
           lobbyEl.style.display = 'none';
           updateOnlineHUD();
-          sendMyState();
+          sendMyState(true);
         });
       });
 
       mqttClient.on('message', (_topic, message) => {
-        try {
-          const text = typeof message === 'string' ? message : decoder.decode(message);
-          const data = JSON.parse(text);
-          if (!data || !data.id || data.id === myId) return;
+        const text = typeof message === 'string' ? message : decoder.decode(message);
+        const parts = text.split('|');
+        if (parts.length < 7) return;
 
-          let p = remotePlayers.get(data.id);
-          if (!p) {
-            const color = carColors[remotePlayers.size % carColors.length];
-            const created = createRemoteCar(color);
-            created.mesh.position.set(data.x, 0, data.z);
-            created.mesh.rotation.y = data.r;
-            p = {
-              mesh: created.mesh,
-              tailMat: created.tailMat,
-              targetX: data.x,
-              targetZ: data.z,
-              targetRotY: data.r,
-              braking: !!data.b,
-              lastSeen: performance.now()
-            };
-            remotePlayers.set(data.id, p);
-            updateOnlineHUD();
-          } else {
-            p.targetX = data.x;
-            p.targetZ = data.z;
-            p.targetRotY = data.r;
-            p.braking = !!data.b;
-            p.lastSeen = performance.now();
+        const id = parts[0];
+        if (!id || id === myId) return;
+
+        const x = parseFloat(parts[1]);
+        const z = parseFloat(parts[2]);
+        const r = parseFloat(parts[3]);
+        const s = parseFloat(parts[4]);
+        const w = parseFloat(parts[5]);
+        const b = parts[6] === '1';
+        const tp = parts[7] === '1';
+
+        if (Number.isNaN(x) || Number.isNaN(z) || Number.isNaN(r)) return;
+
+        const now = performance.now();
+        let p = remotePlayers.get(id);
+
+        if (!p) {
+          const color = carColors[remotePlayers.size % carColors.length];
+          const created = createRemoteCar(color);
+          created.mesh.position.set(x, 0, z);
+          created.mesh.rotation.y = r;
+          p = {
+            mesh: created.mesh,
+            tailMat: created.tailMat,
+            predX: x,
+            predZ: z,
+            predRotY: r,
+            speed: s,
+            angVel: w,
+            braking: b,
+            lastSeen: now,
+            avgGap: 100
+          };
+          remotePlayers.set(id, p);
+          updateOnlineHUD();
+        } else {
+          const gap = now - p.lastSeen;
+          if (gap > 10 && gap < 3000) {
+            p.avgGap = p.avgGap * 0.75 + gap * 0.25;
           }
-        } catch (_) {}
+          p.lastSeen = now;
+          p.predX = x;
+          p.predZ = z;
+          p.predRotY = r;
+          p.speed = s;
+          p.angVel = w;
+          p.braking = b;
+
+          // Если друг телепортировался или разрыв слишком большой — ставим сразу без полета
+          const jumpDist = Math.hypot(x - p.mesh.position.x, z - p.mesh.position.z);
+          if (tp || jumpDist > 35) {
+            p.mesh.position.set(x, 0, z);
+            p.mesh.rotation.y = r;
+          }
+        }
       });
 
       mqttClient.on('reconnect', () => {
@@ -664,7 +712,7 @@
       });
 
       mqttClient.on('error', () => {
-        lobbyStatus.textContent = 'Ошибка сервера. Попробуй другой сервер из списка!';
+        lobbyStatus.textContent = 'Ошибка сервера. Попробуйте другой сервер!';
       });
     }
 
@@ -699,17 +747,14 @@
       );
       playerCar.rotation.y = rot;
       speed = 0;
-      sendMyState();
+      currentAngVel = 0;
+      sendMyState(true);
+      lastSendTime = performance.now();
     };
-
-    // Отправка координат ~16 раз в секунду
-    setInterval(sendMyState, 60);
 
     // ==========================================
     // 7. ФИЗИКА ТАЧКИ И ИГРОВОЙ ЦИКЛ
     // ==========================================
-    let speed = 0;
-    let steerAngle = 0;
     let time = 0;
     const speedEl = document.getElementById('speed-display');
     const distEl = document.getElementById('dist-display');
@@ -732,17 +777,31 @@
       const targetSteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
       steerAngle += (targetSteer - steerAngle) * Math.min(1, dt * 8);
 
+      currentAngVel = 0;
       if (Math.abs(speed) > 0.2) {
         const dir = speed >= 0 ? 1 : -1;
-        playerCar.rotation.y += steerAngle * 1.35 * dt * dir * Math.min(1, Math.abs(speed) / 6);
+        currentAngVel = steerAngle * 1.35 * dir * Math.min(1, Math.abs(speed) / 6);
+        playerCar.rotation.y += currentAngVel * dt;
       }
 
       playerCar.position.x -= Math.sin(playerCar.rotation.y) * speed * dt;
       playerCar.position.z -= Math.cos(playerCar.rotation.y) * speed * dt;
 
+      let looped = false;
       if (playerCar.position.z < -1550) {
         playerCar.position.z = 0;
         playerCar.position.x = roadCenterX(0);
+        looped = true;
+      }
+
+      // Умная отправка координат: чаще в движении (~13 раз/сек), реже на стоянке
+      if (isConnected) {
+        const isMoving = Math.abs(speed) > 0.15 || Math.abs(currentAngVel) > 0.01;
+        const sendInterval = isMoving ? 75 : 350;
+        if (looped || input.brake !== lastBrakeSent || now - lastSendTime >= sendInterval) {
+          sendMyState(looped);
+          lastSendTime = now;
+        }
       }
 
       steeringWheel.rotation.z = steerAngle * 1.1;
@@ -750,35 +809,50 @@
       camera.rotation.y += (lookYaw - camera.rotation.y) * 0.15;
       if (lastTouchX === null) lookYaw *= 0.92;
 
-      // Плавное обновление машин друзей и удаление отключившихся
-      const lerpK = Math.min(1, dt * 12);
+      // Плавное предсказание (Dead Reckoning) + сглаживание машин друзей
+      const posSmooth = 1 - Math.exp(-10 * dt);
+      const rotSmooth = 1 - Math.exp(-12 * dt);
       let nearestDist = Infinity;
+      let sampleGap = 0;
 
       for (const [id, p] of remotePlayers.entries()) {
-        if (now - p.lastSeen > 5000) {
+        const age = (now - p.lastSeen) / 1000;
+        if (age > 7.0) {
           scene.remove(p.mesh);
           remotePlayers.delete(id);
           updateOnlineHUD();
           continue;
         }
-        p.mesh.position.x += (p.targetX - p.mesh.position.x) * lerpK;
-        p.mesh.position.z += (p.targetZ - p.mesh.position.z) * lerpK;
 
-        let dRot = p.targetRotY - p.mesh.rotation.y;
+        // Двигаем предсказанную точку между пакетами по скорости и углу поворота
+        if (age < 1.5) {
+          const damp = age > 0.5 ? Math.max(0, 1 - (age - 0.5)) : 1;
+          p.predRotY += p.angVel * dt * damp;
+          p.predX -= Math.sin(p.predRotY) * p.speed * dt * damp;
+          p.predZ -= Math.cos(p.predRotY) * p.speed * dt * damp;
+        }
+
+        // Плавно тянем 3D-модель друга к предсказанной точке
+        p.mesh.position.x += (p.predX - p.mesh.position.x) * posSmooth;
+        p.mesh.position.z += (p.predZ - p.mesh.position.z) * posSmooth;
+
+        let dRot = p.predRotY - p.mesh.rotation.y;
         while (dRot > Math.PI) dRot -= Math.PI * 2;
         while (dRot < -Math.PI) dRot += Math.PI * 2;
-        p.mesh.rotation.y += dRot * lerpK;
+        p.mesh.rotation.y += dRot * rotSmooth;
 
         p.tailMat.color.setHex(p.braking ? 0xff2222 : 0x771111);
 
-        const dx = p.mesh.position.x - playerCar.position.x;
-        const dz = p.mesh.position.z - playerCar.position.z;
-        const dist = Math.hypot(dx, dz);
-        if (dist < nearestDist) nearestDist = dist;
+        const dist = Math.hypot(p.mesh.position.x - playerCar.position.x, p.mesh.position.z - playerCar.position.z);
+        if (dist < nearestDist) {
+          nearestDist = dist;
+          sampleGap = p.avgGap;
+        }
       }
 
       if (nearestDist < Infinity) {
         friendDistEl.textContent = 'ДРУГ: ' + Math.round(nearestDist) + ' М';
+        netRateEl.textContent = 'ОБН: ' + Math.round(sampleGap) + ' мс';
       }
 
       // Снег
