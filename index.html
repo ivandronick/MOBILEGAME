@@ -1,1 +1,664 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>WINTER DRIVE 98</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #070b14;
+      font-family: 'Courier New', monospace;
+      color: #d8e8ff;
+      touch-action: none;
+    }
+    canvas {
+      display: block;
+      width: 100vw !important;
+      height: 100vh !important;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
 
+    /* HUD */
+    #hud {
+      position: fixed;
+      top: env(safe-area-inset-top, 10px);
+      left: 12px;
+      right: 12px;
+      display: flex;
+      justify-content: space-between;
+      pointer-events: none;
+      z-index: 10;
+      font-size: 13px;
+      text-shadow: 2px 2px 0 #000;
+    }
+    .hud-box {
+      background: rgba(5, 10, 20, 0.7);
+      border: 2px solid #4a6b99;
+      padding: 6px 10px;
+    }
+
+    /* Лобби */
+    #lobby {
+      position: fixed;
+      inset: 0;
+      background: rgba(6, 10, 18, 0.92);
+      z-index: 30;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      text-align: center;
+    }
+    #lobby h1 {
+      font-size: 26px;
+      letter-spacing: 3px;
+      margin: 0 0 6px;
+      color: #9ec5ff;
+      text-shadow: 3px 3px 0 #000;
+    }
+    #lobby p {
+      font-size: 13px;
+      color: #8aa2c4;
+      margin: 0 0 22px;
+    }
+    .panel {
+      width: 100%;
+      max-width: 320px;
+      background: #0e1626;
+      border: 2px solid #4a6b99;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .btn {
+      background: #1d3557;
+      color: #fff;
+      border: 2px solid #7aa7e8;
+      padding: 12px;
+      font-family: inherit;
+      font-size: 15px;
+      font-weight: bold;
+      cursor: pointer;
+      text-transform: uppercase;
+    }
+    .btn:active { background: #31588f; }
+    .btn.secondary {
+      background: #162033;
+      border-color: #4a6b99;
+      font-size: 13px;
+    }
+    .row {
+      display: flex;
+      gap: 8px;
+    }
+    input {
+      flex: 1;
+      background: #070b14;
+      color: #fff;
+      border: 2px solid #4a6b99;
+      padding: 10px;
+      font-family: inherit;
+      font-size: 18px;
+      text-align: center;
+      letter-spacing: 4px;
+      outline: none;
+      -webkit-user-select: text;
+      user-select: text;
+    }
+    #lobby-status {
+      font-size: 12px;
+      color: #ffd166;
+      min-height: 18px;
+      margin-top: 6px;
+    }
+
+    /* Сенсорное управление */
+    #controls {
+      position: fixed;
+      bottom: max(env(safe-area-inset-bottom, 12px), 16px);
+      left: 16px;
+      right: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      pointer-events: none;
+      z-index: 20;
+    }
+    .ctrl-group {
+      display: flex;
+      gap: 12px;
+      pointer-events: auto;
+    }
+    .ctrl-btn {
+      width: 72px;
+      height: 72px;
+      background: rgba(12, 22, 40, 0.65);
+      border: 2px solid rgba(158, 197, 255, 0.6);
+      color: #d8e8ff;
+      font-family: inherit;
+      font-size: 24px;
+      font-weight: bold;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+    }
+    .ctrl-btn.active {
+      background: rgba(90, 145, 230, 0.65);
+      border-color: #fff;
+    }
+    .ctrl-btn.pedal {
+      height: 84px;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Верхний HUD -->
+  <div id="hud">
+    <div class="hud-box">
+      <div id="speed-display">0 КМ/Ч</div>
+      <div id="dist-display">0.0 КМ</div>
+    </div>
+    <div class="hud-box" style="text-align: right;">
+      <div id="net-status">ОФФЛАЙН</div>
+      <div id="room-display">---</div>
+    </div>
+  </div>
+
+  <!-- Меню подключения -->
+  <div id="lobby">
+    <h1>WINTER DRIVE 98</h1>
+    <p>PS1 MULTIPLAYER PROTOTYPE</p>
+    <div class="panel">
+      <button class="btn" id="btn-host">Создать комнату</button>
+      <div class="row">
+        <input id="room-input" type="tel" maxlength="4" placeholder="КОД" />
+        <button class="btn" id="btn-join" style="flex: 1;">Войти</button>
+      </div>
+      <button class="btn secondary" id="btn-solo">Тест одному</button>
+      <div id="lobby-status"></div>
+    </div>
+  </div>
+
+  <!-- Сенсорные кнопки для iPhone -->
+  <div id="controls">
+    <div class="ctrl-group">
+      <div class="ctrl-btn" id="btn-left">◀</div>
+      <div class="ctrl-btn" id="btn-right">▶</div>
+    </div>
+    <div class="ctrl-group">
+      <div class="ctrl-btn pedal" id="btn-brake">ТОРМОЗ</div>
+      <div class="ctrl-btn pedal" id="btn-gas">ГАЗ</div>
+    </div>
+  </div>
+
+  <!-- Библиотеки Three.js и PeerJS -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+
+  <script>
+    // ==========================================
+    // 1. НАСТРОЙКА PS1-СЦЕНЫ THREE.JS
+    // ==========================================
+    const scene = new THREE.Scene();
+    const FOG_COLOR = 0x0b1220;
+    scene.background = new THREE.Color(FOG_COLOR);
+    scene.fog = new THREE.FogExp2(FOG_COLOR, 0.026);
+
+    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 130);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+    function updateResolution() {
+      const targetWidth = 320; // Классическое PS1-разрешение
+      const targetHeight = Math.max(180, Math.round(targetWidth * (window.innerHeight / window.innerWidth)));
+      renderer.setSize(targetWidth, targetHeight, false);
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+    }
+    updateResolution();
+    window.addEventListener('resize', updateResolution);
+    document.body.appendChild(renderer.domElement);
+
+    // Ночной зимний свет
+    scene.add(new THREE.AmbientLight(0x3a4f73, 0.65));
+    const moonLight = new THREE.DirectionalLight(0x88aadd, 0.4);
+    moonLight.position.set(20, 40, 10);
+    scene.add(moonLight);
+
+    // ==========================================
+    // 2. ЗИМНЯЯ ТРАССА И ОКРУЖЕНИЕ (ОДИНАКОВЫЕ ДЛЯ ОБОИХ)
+    // ==========================================
+    function roadCenterX(z) {
+      return Math.sin(z * 0.012) * 16 + Math.cos(z * 0.005) * 10;
+    }
+
+    // Детерминированный рандом, чтобы елки у обоих игроков стояли в одних местах
+    function mulberry32(seed) {
+      return function() {
+        let t = seed += 0x6D2B79F5;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    const rand = mulberry32(1998);
+
+    // Снежная земля
+    const groundMat = new THREE.MeshLambertMaterial({ color: 0xb8cce0, flatShading: true });
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 4000), groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.set(0, 0, -1800);
+    scene.add(ground);
+
+    // Дорога сегментами
+    const roadMat = new THREE.MeshLambertMaterial({ color: 0x262d38, flatShading: true });
+    const lineMat = new THREE.MeshBasicMaterial({ color: 0xcfd9e8 });
+    const snowBankMat = new THREE.MeshLambertMaterial({ color: 0xdce8f5, flatShading: true });
+
+    const treeTrunkMat = new THREE.MeshLambertMaterial({ color: 0x3b281c, flatShading: true });
+    const treeLeafMat = new THREE.MeshLambertMaterial({ color: 0x1e3d32, flatShading: true });
+    const treeSnowMat = new THREE.MeshLambertMaterial({ color: 0xdbe9f7, flatShading: true });
+
+    const trunkGeo = new THREE.CylinderGeometry(0.25, 0.35, 2.2, 5);
+    const cone1Geo = new THREE.ConeGeometry(2.2, 4.5, 5);
+    const cone2Geo = new THREE.ConeGeometry(1.5, 3.2, 5);
+
+    function createPineTree(x, z, scale) {
+      const g = new THREE.Group();
+      const trunk = new THREE.Mesh(trunkGeo, treeTrunkMat);
+      trunk.position.y = 1.1;
+      const c1 = new THREE.Mesh(cone1Geo, treeLeafMat);
+      c1.position.y = 3.6;
+      const c2 = new THREE.Mesh(cone2Geo, treeSnowMat);
+      c2.position.y = 5.4;
+      g.add(trunk, c1, c2);
+      g.position.set(x, 0, z);
+      g.scale.setScalar(scale);
+      g.rotation.y = rand() * Math.PI * 2;
+      scene.add(g);
+    }
+
+    // Генерируем 1.5 км зимней трассы
+    const segLen = 8;
+    const roadSegGeo = new THREE.PlaneGeometry(11, segLen + 0.5);
+    const dashGeo = new THREE.PlaneGeometry(0.25, 3.2);
+
+    for (let z = 30; z > -1600; z -= segLen) {
+      const x1 = roadCenterX(z);
+      const x2 = roadCenterX(z - segLen);
+      const angle = Math.atan2(x2 - x1, -segLen);
+
+      const seg = new THREE.Mesh(roadSegGeo, roadMat);
+      seg.rotation.x = -Math.PI / 2;
+      seg.rotation.z = -angle;
+      seg.position.set((x1 + x2) / 2, 0.03, z - segLen / 2);
+      scene.add(seg);
+
+      if (Math.abs(z) % 16 === 0) {
+        const dash = new THREE.Mesh(dashGeo, lineMat);
+        dash.rotation.x = -Math.PI / 2;
+        dash.rotation.z = -angle;
+        dash.position.set((x1 + x2) / 2, 0.05, z - segLen / 2);
+        scene.add(dash);
+      }
+
+      // Елки по бокам дороги
+      if (rand() > 0.25) {
+        const side = rand() > 0.5 ? 1 : -1;
+        const offset = 8.5 + rand() * 16;
+        createPineTree(x1 + side * offset, z, 0.8 + rand() * 0.9);
+      }
+      if (rand() > 0.45) {
+        const side = rand() > 0.5 ? 1 : -1;
+        const offset = 9 + rand() * 14;
+        createPineTree(x1 - side * offset, z - 4, 0.7 + rand() * 0.8);
+      }
+    }
+
+    // Падающий снег (частицы вокруг машины)
+    const snowCount = 500;
+    const snowGeo = new THREE.BufferGeometry();
+    const snowPos = new Float32Array(snowCount * 3);
+    for (let i = 0; i < snowCount; i++) {
+      snowPos[i * 3] = (Math.random() - 0.5) * 40;
+      snowPos[i * 3 + 1] = Math.random() * 16;
+      snowPos[i * 3 + 2] = (Math.random() - 0.5) * 40;
+    }
+    snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+    const snowSystem = new THREE.Points(
+      snowGeo,
+      new THREE.PointsMaterial({ color: 0xffffff, size: 0.16, transparent: true, opacity: 0.85 })
+    );
+    scene.add(snowSystem);
+
+    // ==========================================
+    // 3. МАШИНА ИГРОКА (ВИД ИЗ САЛОНА ОТ 1 ЛИЦА)
+    // ==========================================
+    const playerCar = new THREE.Group();
+    playerCar.position.set(roadCenterX(0) - 2, 0, 0);
+    scene.add(playerCar);
+
+    // Камера на месте водителя
+    camera.position.set(-0.36, 1.18, 0.15);
+    playerCar.add(camera);
+
+    // Интерьер салона (PS1 Low-Poly)
+    const dashMat = new THREE.MeshLambertMaterial({ color: 0x1b1e26, flatShading: true });
+    const hoodMat = new THREE.MeshLambertMaterial({ color: 0x5c1a1a, flatShading: true }); // Вишневая девятка/классика
+
+    // Капот (виден через лобовое)
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.15, 1.5), hoodMat);
+    hood.position.set(0, 0.82, -1.35);
+    playerCar.add(hood);
+
+    // Торпеда
+    const dashboard = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.35, 0.6), dashMat);
+    dashboard.position.set(0, 0.78, -0.45);
+    playerCar.add(dashboard);
+
+    // Приборная панель (зеленая ретро-подсветка)
+    const gauge = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.42, 0.12),
+      new THREE.MeshBasicMaterial({ color: 0x22cc66 })
+    );
+    gauge.position.set(-0.36, 0.96, -0.14);
+    gauge.rotation.x = -0.25;
+    playerCar.add(gauge);
+
+    // Стойки лобового стекла и козырек крыши
+    const pillarGeo = new THREE.BoxGeometry(0.09, 0.85, 0.09);
+    const leftPillar = new THREE.Mesh(pillarGeo, dashMat);
+    leftPillar.position.set(-0.78, 1.32, -0.42);
+    leftPillar.rotation.x = 0.42;
+    const rightPillar = new THREE.Mesh(pillarGeo, dashMat);
+    rightPillar.position.set(0.78, 1.32, -0.42);
+    rightPillar.rotation.x = 0.42;
+    const roofBar = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.12, 0.35), dashMat);
+    roofBar.position.set(0, 1.66, -0.2);
+    playerCar.add(leftPillar, rightPillar, roofBar);
+
+    // Руль (вращается при повороте)
+    const steeringWheel = new THREE.Group();
+    steeringWheel.position.set(-0.36, 0.94, -0.16);
+    steeringWheel.rotation.x = -0.35;
+    const wheelRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.18, 0.022, 6, 12),
+      new THREE.MeshLambertMaterial({ color: 0x111111, flatShading: true })
+    );
+    const wheelSpoke = new THREE.Mesh(
+      new THREE.BoxGeometry(0.34, 0.035, 0.02),
+      new THREE.MeshLambertMaterial({ color: 0x222222 })
+    );
+    steeringWheel.add(wheelRing, wheelSpoke);
+    playerCar.add(steeringWheel);
+
+    // Свет фар игрока (освещает дорогу впереди)
+    const headlightNear = new THREE.PointLight(0xfff1cc, 2.2, 26);
+    headlightNear.position.set(0, 1.1, -6);
+    const headlightFar = new THREE.PointLight(0xdceaff, 1.5, 42);
+    headlightFar.position.set(0, 1.4, -18);
+    const cabinGlow = new THREE.PointLight(0x33aa66, 0.4, 2);
+    cabinGlow.position.set(-0.36, 1.05, -0.1);
+    playerCar.add(headlightNear, headlightFar, cabinGlow);
+
+    // ==========================================
+    // 4. МАШИНА ДРУГА (ВИДНА В МУЛЬТИПЛЕЕРЕ)
+    // ==========================================
+    const friendCar = new THREE.Group();
+    const fBody = new THREE.Mesh(
+      new THREE.BoxGeometry(1.8, 0.75, 4.0),
+      new THREE.MeshLambertMaterial({ color: 0x2b4c7e, flatShading: true })
+    );
+    fBody.position.y = 0.55;
+    const fCabin = new THREE.Mesh(
+      new THREE.BoxGeometry(1.5, 0.6, 1.9),
+      new THREE.MeshLambertMaterial({ color: 0x1d3557, flatShading: true })
+    );
+    fCabin.position.set(0, 1.18, 0.2);
+
+    // Фары и красные стоп-сигналы друга
+    const fHeadL = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.2, 0.1), new THREE.MeshBasicMaterial({ color: 0xffffcc }));
+    fHeadL.position.set(-0.6, 0.65, -2.01);
+    const fHeadR = fHeadL.clone(); fHeadR.position.x = 0.6;
+
+    const fTailL = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.18, 0.1), new THREE.MeshBasicMaterial({ color: 0xff2222 }));
+    fTailL.position.set(-0.6, 0.68, 2.01);
+    const fTailR = fTailL.clone(); fTailR.position.x = 0.6;
+
+    const fLight = new THREE.PointLight(0xffeedd, 1.4, 18);
+    fLight.position.set(0, 1.0, -4.5);
+
+    friendCar.add(fBody, fCabin, fHeadL, fHeadR, fTailL, fTailR, fLight);
+    friendCar.visible = false;
+    scene.add(friendCar);
+
+    const friendTarget = { x: 2, z: 0, rotY: 0 };
+
+    // ==========================================
+    // 5. УПРАВЛЕНИЕ (ТАЧ ДЛЯ IPHONE + КЛАВИАТУРА)
+    // ==========================================
+    const input = { left: false, right: false, gas: false, brake: false };
+
+    function bindTouchBtn(id, key) {
+      const el = document.getElementById(id);
+      const onDown = (e) => { e.preventDefault(); input[key] = true; el.classList.add('active'); };
+      const onUp = (e) => { e.preventDefault(); input[key] = false; el.classList.remove('active'); };
+      el.addEventListener('touchstart', onDown, { passive: false });
+      el.addEventListener('touchend', onUp, { passive: false });
+      el.addEventListener('touchcancel', onUp, { passive: false });
+      el.addEventListener('mousedown', onDown);
+      window.addEventListener('mouseup', () => { input[key] = false; el.classList.remove('active'); });
+    }
+    bindTouchBtn('btn-left', 'left');
+    bindTouchBtn('btn-right', 'right');
+    bindTouchBtn('btn-gas', 'gas');
+    bindTouchBtn('btn-brake', 'brake');
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') input.left = true;
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') input.right = true;
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') input.gas = true;
+      if (e.code === 'ArrowDown' || e.code === 'KeyS') input.brake = true;
+    });
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') input.left = false;
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') input.right = false;
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') input.gas = false;
+      if (e.code === 'ArrowDown' || e.code === 'KeyS') input.brake = false;
+    });
+
+    // Поворот головы в салоне свайпом по верхней части экрана
+    let lookYaw = 0;
+    let lastTouchX = null;
+    renderer.domElement.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) lastTouchX = e.touches[0].clientX;
+    }, { passive: true });
+    renderer.domElement.addEventListener('touchmove', (e) => {
+      if (lastTouchX !== null && e.touches.length === 1) {
+        const dx = e.touches[0].clientX - lastTouchX;
+        lastTouchX = e.touches[0].clientX;
+        lookYaw = Math.max(-0.9, Math.min(0.9, lookYaw - dx * 0.004));
+      }
+    }, { passive: true });
+    renderer.domElement.addEventListener('touchend', () => { lastTouchX = null; });
+
+    // ==========================================
+    // 6. МУЛЬТИПЛЕЕР (PEERJS ПО 4-ЗНАЧНОМУ КОДУ)
+    // ==========================================
+    const PREFIX = 'ps1winter98-';
+    let peer = null;
+    let conn = null;
+
+    const lobbyEl = document.getElementById('lobby');
+    const lobbyStatus = document.getElementById('lobby-status');
+    const netStatusEl = document.getElementById('net-status');
+    const roomDisplayEl = document.getElementById('room-display');
+
+    function setupConnection(connection) {
+      conn = connection;
+      conn.on('open', () => {
+        netStatusEl.textContent = 'ДРУГ В СЕТИ';
+        netStatusEl.style.color = '#66ff99';
+        friendCar.visible = true;
+        lobbyEl.style.display = 'none';
+      });
+      conn.on('data', (data) => {
+        if (data && typeof data.x === 'number') {
+          friendTarget.x = data.x;
+          friendTarget.z = data.z;
+          friendTarget.rotY = data.rotY;
+          friendCar.visible = true;
+        }
+      });
+      conn.on('close', () => {
+        netStatusEl.textContent = 'ДРУГ ВЫШЕЛ';
+        netStatusEl.style.color = '#ff6b6b';
+        friendCar.visible = false;
+      });
+    }
+
+    document.getElementById('btn-host').onclick = () => {
+      const code = String(Math.floor(1000 + Math.random() * 9000));
+      lobbyStatus.textContent = 'Создаем комнату...';
+      peer = new Peer(PREFIX + code);
+
+      peer.on('open', () => {
+        roomDisplayEl.textContent = 'КОД: ' + code;
+        netStatusEl.textContent = 'ЖДЕМ ДРУГА';
+        netStatusEl.style.color = '#ffd166';
+        lobbyEl.style.display = 'none'; // Можно уже ехать, пока друг подключается
+      });
+      peer.on('connection', (connection) => setupConnection(connection));
+      peer.on('error', (err) => { lobbyStatus.textContent = 'Ошибка сети: ' + err.type; });
+    };
+
+    document.getElementById('btn-join').onclick = () => {
+      const code = document.getElementById('room-input').value.trim();
+      if (code.length !== 4) {
+        lobbyStatus.textContent = 'Введи 4 цифры кода';
+        return;
+      }
+      lobbyStatus.textContent = 'Подключаемся к ' + code + '...';
+      peer = new Peer();
+
+      peer.on('open', () => {
+        playerCar.position.x = roadCenterX(0) + 2.2; // Ставим вторую машину чуть правее
+        roomDisplayEl.textContent = 'КОД: ' + code;
+        const connection = peer.connect(PREFIX + code, { reliable: false });
+        setupConnection(connection);
+      });
+      peer.on('error', (err) => { lobbyStatus.textContent = 'Не нашли комнату (' + err.type + ')'; });
+    };
+
+    document.getElementById('btn-solo').onclick = () => {
+      lobbyEl.style.display = 'none';
+      netStatusEl.textContent = 'СОЛО';
+    };
+
+    // Отправка координат другу ~20 раз в секунду
+    setInterval(() => {
+      if (conn && conn.open) {
+        conn.send({
+          x: playerCar.position.x,
+          z: playerCar.position.z,
+          rotY: playerCar.rotation.y
+        });
+      }
+    }, 50);
+
+    // ==========================================
+    // 7. ФИЗИКА ТАЧКИ И ИГРОВОЙ ЦИКЛ
+    // ==========================================
+    let speed = 0;
+    let steerAngle = 0;
+    let time = 0;
+    const speedEl = document.getElementById('speed-display');
+    const distEl = document.getElementById('dist-display');
+
+    let lastTime = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      time += dt;
+
+      // Газ / тормоз / инерция
+      const accel = 14;
+      const maxSpeed = 28;
+      if (input.gas) speed += accel * dt;
+      else if (input.brake) speed -= accel * 1.4 * dt;
+      else speed *= (1 - 1.2 * dt); // Сопротивление снега
+
+      speed = Math.max(-8, Math.min(maxSpeed, speed));
+
+      // Руление
+      const targetSteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+      steerAngle += (targetSteer - steerAngle) * Math.min(1, dt * 8);
+
+      if (Math.abs(speed) > 0.2) {
+        const dir = speed >= 0 ? 1 : -1;
+        playerCar.rotation.y += steerAngle * 1.35 * dt * dir * Math.min(1, Math.abs(speed) / 6);
+      }
+
+      // Движение машины
+      playerCar.position.x -= Math.sin(playerCar.rotation.y) * speed * dt;
+      playerCar.position.z -= Math.cos(playerCar.rotation.y) * speed * dt;
+
+      // Если доехали до конца 1.5 км — бесшовно возвращаем в начало
+      if (playerCar.position.z < -1550) {
+        playerCar.position.z = 0;
+        playerCar.position.x = roadCenterX(0);
+      }
+
+      // Вращение руля и легкая тряска салона от скорости
+      steeringWheel.rotation.z = steerAngle * 1.1;
+      camera.position.y = 1.18 + Math.sin(time * 22) * Math.min(0.015, Math.abs(speed) * 0.0007);
+      camera.rotation.y += (lookYaw - camera.rotation.y) * 0.15;
+      if (lastTouchX === null) lookYaw *= 0.92; // Плавно возвращаем взгляд на дорогу
+
+      // Плавное обновление машины друга
+      if (friendCar.visible) {
+        friendCar.position.x += (friendTarget.x - friendCar.position.x) * 0.2;
+        friendCar.position.z += (friendTarget.z - friendCar.position.z) * 0.2;
+        friendCar.rotation.y += (friendTarget.rotY - friendCar.rotation.y) * 0.2;
+      }
+
+      // Анимация падающего снега вокруг машины
+      const pos = snowSystem.geometry.attributes.position.array;
+      for (let i = 0; i < snowCount; i++) {
+        pos[i * 3 + 1] -= (2.5 + Math.abs(speed) * 0.05) * dt;
+        if (pos[i * 3 + 1] < 0) pos[i * 3 + 1] = 16;
+      }
+      snowSystem.geometry.attributes.position.needsUpdate = true;
+      snowSystem.position.set(playerCar.position.x, 0, playerCar.position.z);
+
+      // Обновляем HUD
+      speedEl.textContent = Math.round(Math.abs(speed) * 3.6) + ' КМ/Ч';
+      distEl.textContent = (Math.abs(playerCar.position.z) / 1000).toFixed(2) + ' КМ';
+
+      renderer.render(scene, camera);
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
