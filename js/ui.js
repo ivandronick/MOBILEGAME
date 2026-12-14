@@ -1,13 +1,17 @@
 // ==========================================
-// ИНТЕРФЕЙС (HUD, ПОДСКАЗКИ, ПЕРЕКЛЮЧЕНИЕ РЕЖИМОВ)
+// ИНТЕРФЕЙС (HUD, ПОДСКАЗКИ, СУБТИТРЫ, РЕЖИМЫ УПРАВЛЕНИЯ)
 // ==========================================
-import { netState, uiState } from './state.js';
+import { player, netState, uiState } from './state.js';
 
 export const uiRefs = {
   controlsWalkEl: document.getElementById('controls-walk'),
   controlsCarEl: document.getElementById('controls-car'),
+  btnInteractEl: document.getElementById('btn-interact'),
   btnEnterEl: document.getElementById('btn-enter'),
   btnExitEl: document.getElementById('btn-exit'),
+  crosshairEl: document.getElementById('crosshair'),
+  storySubEl: document.getElementById('story-subtitle'),
+  hudInventoryEl: document.getElementById('hud-inventory'),
   hintBarEl: document.getElementById('hint-bar'),
   speedEl: document.getElementById('speed-display'),
   distEl: document.getElementById('dist-display'),
@@ -22,6 +26,7 @@ export const uiRefs = {
 };
 
 let hintTimeout = null;
+let subtitleTimeout = null;
 
 export function showHint(text, ms = 2600) {
   uiRefs.hintBarEl.textContent = text;
@@ -32,16 +37,51 @@ export function showHint(text, ms = 2600) {
   }, ms);
 }
 
+export function showStorySubtitle(text, ms = 5500) {
+  if (!uiRefs.storySubEl) return;
+  uiRefs.storySubEl.textContent = text;
+  uiRefs.storySubEl.style.display = 'block';
+  clearTimeout(subtitleTimeout);
+  subtitleTimeout = setTimeout(() => {
+    uiRefs.storySubEl.style.display = 'none';
+  }, ms);
+}
+
 export function setControlsMode(mode) {
   if (mode === 'car') {
     uiRefs.controlsWalkEl.style.display = 'none';
     uiRefs.controlsCarEl.style.display = 'flex';
+    if (uiRefs.crosshairEl) uiRefs.crosshairEl.style.display = 'none';
   } else if (mode === 'walk') {
     uiRefs.controlsCarEl.style.display = 'none';
     uiRefs.controlsWalkEl.style.display = 'flex';
+    if (uiRefs.crosshairEl) uiRefs.crosshairEl.style.display = 'block';
   } else {
     uiRefs.controlsWalkEl.style.display = 'none';
     uiRefs.controlsCarEl.style.display = 'none';
+    if (uiRefs.crosshairEl) uiRefs.crosshairEl.style.display = 'none';
+  }
+}
+
+export function updateInteractButton(item) {
+  if (!uiRefs.btnInteractEl) return;
+  if (item) {
+    uiRefs.btnInteractEl.textContent = item.label;
+    uiRefs.btnInteractEl.style.display = 'flex';
+    if (uiRefs.crosshairEl) uiRefs.crosshairEl.classList.add('target');
+  } else {
+    uiRefs.btnInteractEl.style.display = 'none';
+    if (uiRefs.crosshairEl) uiRefs.crosshairEl.classList.remove('target');
+  }
+}
+
+export function updateInventoryHUD() {
+  if (!uiRefs.hudInventoryEl) return;
+  if (player.inventory.length > 0) {
+    uiRefs.hudInventoryEl.textContent = 'ПРЕДМЕТ: ' + player.inventory.join(', ');
+    uiRefs.hudInventoryEl.style.display = 'block';
+  } else {
+    uiRefs.hudInventoryEl.style.display = 'none';
   }
 }
 
