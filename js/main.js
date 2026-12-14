@@ -16,6 +16,7 @@ import {
   resolveCarCollisions,
   resolvePlayerCollisions
 } from './vehicles.js';
+import { initCabinTrail } from './cabin-trail.js';
 import {
   showHint,
   showStorySubtitle,
@@ -34,6 +35,7 @@ import { feedbackFuelEmpty } from './feedback.js';
 initWorldLocations();
 initEnvironment();
 initVehicles();
+initCabinTrail();
 initControls();
 initNetwork();
 
@@ -310,7 +312,7 @@ function animate(now) {
   for (const [id, p] of netState.remotePlayers.entries()) {
     const age = (now - p.lastSeen) / 1000;
     if (age > 7.5) {
-      if (p.carIdx >= 0 && cars[p.carIdx].driverId === id) {
+      if (p.carIdx >= 0 && cars[p.carIdx] && cars[p.carIdx].driverId === id) {
         cars[p.carIdx].driverId = null;
         cars[p.carIdx].speed = 0;
         cars[p.carIdx].angVel = 0;
@@ -325,7 +327,7 @@ function animate(now) {
     let fx;
     let fz;
 
-    if (p.mode === 'car' && p.carIdx >= 0) {
+    if (p.mode === 'car' && p.carIdx >= 0 && cars[p.carIdx]) {
       const c = cars[p.carIdx];
       if (c.driverId === id) {
         if (age < 1.5) {
