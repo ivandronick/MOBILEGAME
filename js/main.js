@@ -4,7 +4,7 @@
 import { player, camState, input, cars, netState } from './state.js';
 import { scene, camera, renderer, moonDisc, updateEnvLightPool } from './engine.js';
 import { roadSamples, gasSample, findNearestRoadSample } from './road.js';
-import { initWorldLocations, worldLocations } from './world-locations.js';
+import { initWorldLocations } from './world-locations.js';
 import { initEnvironment, updateWeather } from './world-environment.js';
 import {
   initVehicles,
@@ -25,9 +25,8 @@ import {
 } from './ui.js';
 import { sendMyState, initNetwork } from './network.js';
 import { initControls } from './controls.js';
-import { updateInteractions } from './interactions.js';
 
-// Инициализация мира
+// Инициализация мира (порядок важен для зон расчистки леса)
 initWorldLocations();
 initEnvironment();
 initVehicles();
@@ -44,55 +43,30 @@ function animate(now) {
   lastTime = now;
   totalTime += dt;
 
-  // Плавная анимация открытия/закрытия двери дома и лёгкое поблёскивание ключей на столе
-  if (worldLocations.cabinDoorPivot) {
-    const targetDoorRot = player.storyFlags.cabinDoorOpen ? -1.48 : 0;
-    worldLocations.cabinDoorPivot.rotation.y +=
-      (targetDoorRot - worldLocations.cabinDoorPivot.rotation.y) * (1 - Math.exp(-10 * dt));
-  }
-  if (worldLocations.gasKeysMesh && worldLocations.gasKeysMesh.visible) {
-    worldLocations.gasKeysMesh.position.y = 0.84 + Math.sin(totalTime * 3.5) * 0.006;
-  }
-
   let focusX = player.x;
   let focusZ = player.z;
   let focusSpeed = 0;
   let looped = false;
   let speedLabel = 'ПЕШКОМ';
 
-  // ---------- РЕЖИМ: ВСТУПЛЕНИЕ С РАДИО ----------
-  if (player.mode === 'intro') {
-    camera.position.set(player.x, 1.66, player.z);
-    camera.rotation.set(player.pitch, player.yaw, 0);
-    updateInteractions();
-  }
-
-  // ---------- РЕЖИМ: ПЕШКОМ (АНАЛОГОВЫЙ ДЖОЙСТИК) ----------
-  else if (player.mode === 'walk') {
-    const keyF = (input.wFwd ? 1 : 0) - (input.wBack ? 1 : 0);
-    const keyS = (input.wRight ? 1 : 0) - (input.wLeft ? 1 : 0);
-
-    const moveF = keyF !== 0 ? keyF : -input.joyWalkY;
-    const moveS = keyS !== 0 ? keyS : input.joyWalkX;
+  // ---------- РЕЖИМ: ПЕШКОМ ----------
+  if (player.mode === 'walk') {
+    const moveF = (input.wFwd ? 1 : 0) - (input.wBack ? 1 : 0);
+    const moveS = (input.wRight ? 1 : 0) - (input.wLeft ? 1 : 0);
     const walkMax = 5.4;
 
     let vx = 0;
     let vz = 0;
-    const rawMag = Math.hypot(moveF, moveS);
-
-    if (rawMag > 0.001) {
-      const clampedMag = Math.min(1, rawMag);
-      const mf = moveF / rawMag;
-      const ms = moveS / rawMag;
-      const currentSpeed = walkMax * clampedMag;
-
+    if (moveF !== 0 || moveS !== 0) {
+      const norm = 1 / Math.hypot(moveF, moveS);
+      const mf = moveF * norm;
+      const ms = moveS * norm;
       const sinY = Math.sin(player.yaw);
       const cosY = Math.cos(player.yaw);
-      vx = (-sinY * mf + cosY * ms) * currentSpeed;
-      vz = (-cosY * mf - sinY * ms) * currentSpeed;
-
-      player.walkSpeed = currentSpeed;
-      player.walkPhase += dt * (4.5 + 5.0 * clampedMag);
+      vx = (-sinY * mf + cosY * ms) * walkMax;
+      vz = (-cosY * mf - sinY * ms) * walkMax;
+      player.walkSpeed = walkMax;
+      player.walkPhase += dt * 9.5;
     } else {
       player.walkSpeed = 0;
     }
@@ -101,8 +75,7 @@ function animate(now) {
     player.z += vz * dt;
     resolvePlayerCollisions();
 
-    const speedRatio = player.walkSpeed / walkMax;
-    const targetBob = speedRatio > 0.05 ? Math.sin(player.walkPhase) * 0.055 * speedRatio : 0;
+    const targetBob = player.walkSpeed > 0.1 ? Math.sin(player.walkPhase) * 0.055 : 0;
     camState.bobY += (targetBob - camState.bobY) * (1 - Math.exp(-12 * dt));
 
     camera.position.set(player.x, 1.66 + camState.bobY, player.z);
@@ -111,10 +84,6 @@ function animate(now) {
     focusX = player.x;
     focusZ = player.z;
 
-    // Проверка интерактивных объектов (ключи на столе, дверь дома)
-    updateInteractions();
-
-    // Проверка ближайшей машины (только если дверь открыта / игрок снаружи дома)
     let bestIdx = -1;
     let bestDist = 4.0;
     for (let i = 0; i < cars.length; i++) {
@@ -128,9 +97,8 @@ function animate(now) {
     speedLabel = 'ПЕШКОМ';
   }
 
-  // ---------- РЕЖИМ: ЗА РУЛЕМ (АНАЛОГОВОЕ РУЛЕНИЕ) ----------
+  // ---------- РЕЖИМ: ЗА РУЛЕМ ----------
   else if (player.mode === 'car' && player.carIdx >= 0) {
-    updateInteractions();
     const car = cars[player.carIdx];
     const accel = car.isSUV ? 13.5 : 15.0;
     const maxSpeed = car.isSUV ? 26 : 29;
@@ -142,16 +110,8 @@ function animate(now) {
     car.speed = Math.max(-8.5, Math.min(maxSpeed, car.speed));
     car.braking = input.brake;
 
-    const keySteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
-    let targetSteer = 0;
-    if (keySteer !== 0) {
-      targetSteer = keySteer;
-    } else if (input.joySteerX !== 0) {
-      const ax = Math.abs(input.joySteerX);
-      targetSteer = -Math.sign(input.joySteerX) * Math.pow(ax, 1.15);
-    }
-
-    car.steerAngle += (targetSteer - car.steerAngle) * (1 - Math.exp(-11.0 * dt));
+    const targetSteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+    car.steerAngle += (targetSteer - car.steerAngle) * (1 - Math.exp(-8.5 * dt));
 
     car.angVel = 0;
     if (Math.abs(car.speed) > 0.2) {
