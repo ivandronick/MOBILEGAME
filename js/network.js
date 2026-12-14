@@ -85,9 +85,13 @@ export function connectToRoom(code, isHost) {
   if (worldLocations.gasKeysMesh) worldLocations.gasKeysMesh.visible = true;
   updateInventoryHUD();
 
-  player.x = isHost ? -4.35 : -3.55;
-  player.z = 8.55;
-  player.yaw = 1.15;
+  const sp = isHost ? GAME_CONSTANTS.PLAYER_SPAWN_HOST : GAME_CONSTANTS.PLAYER_SPAWN_GUEST;
+  player.spawnX = sp.x;
+  player.spawnZ = sp.z;
+  player.spawnYaw = sp.yaw;
+  player.x = sp.x;
+  player.z = sp.z;
+  player.yaw = sp.yaw;
 
   const brokerUrl = uiRefs.serverSelect.value;
   netState.currentTopic = GAME_CONSTANTS.TOPIC_BASE + code;
@@ -234,7 +238,7 @@ export function connectToRoom(code, isHost) {
       updateOnlineHUD();
 
       // Синхронизируем состояние мира для нового/подключившегося позже игрока
-      if (netState.lastTouchedCarIdx >= 0 && cars[netState.lastTouchedCarIdx].driverId === null) {
+      if (netState.lastTouchedCarIdx >= 0 && cars[netState.lastTouchedCarIdx] && cars[netState.lastTouchedCarIdx].driverId === null) {
         sendCarPark(netState.lastTouchedCarIdx);
       }
       if (player.storyFlags.gasKeysOwner) {
@@ -339,6 +343,14 @@ export function initNetwork() {
   if (btnSolo) {
     btnSolo.addEventListener('click', () => {
       unlockFeedback();
+      const sp = GAME_CONSTANTS.PLAYER_SPAWN_HOST;
+      player.spawnX = sp.x;
+      player.spawnZ = sp.z;
+      player.spawnYaw = sp.yaw;
+      player.x = sp.x;
+      player.z = sp.z;
+      player.yaw = sp.yaw;
+
       if (uiRefs.lobbyEl) {
         uiRefs.lobbyEl.style.display = 'none';
       }
@@ -352,7 +364,7 @@ export function initNetwork() {
       const first = netState.remotePlayers.values().next().value;
       if (!first) return;
       let tx, tz, trot;
-      if (first.mode === 'car' && first.carIdx >= 0) {
+      if (first.mode === 'car' && first.carIdx >= 0 && cars[first.carIdx]) {
         const fc = cars[first.carIdx];
         tx = fc.x;
         tz = fc.z;
