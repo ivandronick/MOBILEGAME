@@ -1,13 +1,19 @@
 // ==========================================
-// ИНТЕРФЕЙС (HUD, ПОДСКАЗКИ, ПЕРЕКЛЮЧЕНИЕ РЕЖИМОВ)
+// ИНТЕРФЕЙС (HUD, ТОПЛИВО, ПОДСКАЗКИ, СУБТИТРЫ, РЕЖИМЫ УПРАВЛЕНИЯ)
 // ==========================================
-import { netState, uiState } from './state.js';
+import { player, netState, uiState } from './state.js';
 
 export const uiRefs = {
   controlsWalkEl: document.getElementById('controls-walk'),
   controlsCarEl: document.getElementById('controls-car'),
+  btnGasEl: document.getElementById('btn-gas'),
+  btnInteractEl: document.getElementById('btn-interact'),
   btnEnterEl: document.getElementById('btn-enter'),
   btnExitEl: document.getElementById('btn-exit'),
+  crosshairEl: document.getElementById('crosshair'),
+  storySubEl: document.getElementById('story-subtitle'),
+  fuelDisplayEl: document.getElementById('fuel-display'),
+  hudInventoryEl: document.getElementById('hud-inventory'),
   hintBarEl: document.getElementById('hint-bar'),
   speedEl: document.getElementById('speed-display'),
   distEl: document.getElementById('dist-display'),
@@ -22,6 +28,7 @@ export const uiRefs = {
 };
 
 let hintTimeout = null;
+let subtitleTimeout = null;
 
 export function showHint(text, ms = 2600) {
   uiRefs.hintBarEl.textContent = text;
@@ -32,16 +39,77 @@ export function showHint(text, ms = 2600) {
   }, ms);
 }
 
+export function showStorySubtitle(text, ms = 5500) {
+  if (!uiRefs.storySubEl) return;
+  uiRefs.storySubEl.textContent = text;
+  uiRefs.storySubEl.style.display = 'block';
+  clearTimeout(subtitleTimeout);
+  subtitleTimeout = setTimeout(() => {
+    uiRefs.storySubEl.style.display = 'none';
+  }, ms);
+}
+
 export function setControlsMode(mode) {
   if (mode === 'car') {
     uiRefs.controlsWalkEl.style.display = 'none';
     uiRefs.controlsCarEl.style.display = 'flex';
+    if (uiRefs.crosshairEl) uiRefs.crosshairEl.style.display = 'none';
+    if (uiRefs.fuelDisplayEl) uiRefs.fuelDisplayEl.style.display = 'block';
+    updateFuelHUD();
   } else if (mode === 'walk') {
     uiRefs.controlsCarEl.style.display = 'none';
     uiRefs.controlsWalkEl.style.display = 'flex';
+    if (uiRefs.crosshairEl) uiRefs.crosshairEl.style.display = 'block';
+    if (uiRefs.fuelDisplayEl) uiRefs.fuelDisplayEl.style.display = 'none';
   } else {
     uiRefs.controlsWalkEl.style.display = 'none';
     uiRefs.controlsCarEl.style.display = 'none';
+    if (uiRefs.crosshairEl) uiRefs.crosshairEl.style.display = 'none';
+    if (uiRefs.fuelDisplayEl) uiRefs.fuelDisplayEl.style.display = 'none';
+  }
+}
+
+export function updateFuelHUD() {
+  const pct = Math.max(0, Math.round(player.fuel));
+  if (uiRefs.fuelDisplayEl) {
+    if (pct > 0) {
+      uiRefs.fuelDisplayEl.textContent = 'БАК: ' + pct + '%';
+      uiRefs.fuelDisplayEl.style.color = pct <= 10 ? '#ffb74d' : '#79e6a8';
+    } else {
+      uiRefs.fuelDisplayEl.textContent = 'БАК: 0% (ПУСТО)';
+      uiRefs.fuelDisplayEl.style.color = '#ff5c5c';
+    }
+  }
+
+  if (uiRefs.btnGasEl) {
+    if (pct <= 0) {
+      uiRefs.btnGasEl.classList.remove('active');
+      uiRefs.btnGasEl.classList.add('empty-fuel');
+    } else {
+      uiRefs.btnGasEl.classList.remove('empty-fuel');
+    }
+  }
+}
+
+export function updateInteractButton(item) {
+  if (!uiRefs.btnInteractEl) return;
+  if (item) {
+    uiRefs.btnInteractEl.textContent = item.label;
+    uiRefs.btnInteractEl.style.display = 'flex';
+    if (uiRefs.crosshairEl) uiRefs.crosshairEl.classList.add('target');
+  } else {
+    uiRefs.btnInteractEl.style.display = 'none';
+    if (uiRefs.crosshairEl) uiRefs.crosshairEl.classList.remove('target');
+  }
+}
+
+export function updateInventoryHUD() {
+  if (!uiRefs.hudInventoryEl) return;
+  if (player.inventory.length > 0) {
+    uiRefs.hudInventoryEl.textContent = 'ПРЕДМЕТ: ' + player.inventory.join(', ');
+    uiRefs.hudInventoryEl.style.display = 'block';
+  } else {
+    uiRefs.hudInventoryEl.style.display = 'none';
   }
 }
 
