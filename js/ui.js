@@ -31,6 +31,7 @@ let hintTimeout = null;
 let subtitleTimeout = null;
 
 export function showHint(text, ms = 2600) {
+  if (!uiRefs.hintBarEl) return;
   uiRefs.hintBarEl.textContent = text;
   uiRefs.hintBarEl.style.display = 'block';
   clearTimeout(hintTimeout);
@@ -51,19 +52,19 @@ export function showStorySubtitle(text, ms = 5500) {
 
 export function setControlsMode(mode) {
   if (mode === 'car') {
-    uiRefs.controlsWalkEl.style.display = 'none';
-    uiRefs.controlsCarEl.style.display = 'flex';
+    if (uiRefs.controlsWalkEl) uiRefs.controlsWalkEl.style.display = 'none';
+    if (uiRefs.controlsCarEl) uiRefs.controlsCarEl.style.display = 'flex';
     if (uiRefs.crosshairEl) uiRefs.crosshairEl.style.display = 'none';
     if (uiRefs.fuelDisplayEl) uiRefs.fuelDisplayEl.style.display = 'block';
     updateFuelHUD();
   } else if (mode === 'walk') {
-    uiRefs.controlsCarEl.style.display = 'none';
-    uiRefs.controlsWalkEl.style.display = 'flex';
+    if (uiRefs.controlsCarEl) uiRefs.controlsCarEl.style.display = 'none';
+    if (uiRefs.controlsWalkEl) uiRefs.controlsWalkEl.style.display = 'flex';
     if (uiRefs.crosshairEl) uiRefs.crosshairEl.style.display = 'block';
     if (uiRefs.fuelDisplayEl) uiRefs.fuelDisplayEl.style.display = 'none';
   } else {
-    uiRefs.controlsWalkEl.style.display = 'none';
-    uiRefs.controlsCarEl.style.display = 'none';
+    if (uiRefs.controlsWalkEl) uiRefs.controlsWalkEl.style.display = 'none';
+    if (uiRefs.controlsCarEl) uiRefs.controlsCarEl.style.display = 'none';
     if (uiRefs.crosshairEl) uiRefs.crosshairEl.style.display = 'none';
     if (uiRefs.fuelDisplayEl) uiRefs.fuelDisplayEl.style.display = 'none';
   }
@@ -114,6 +115,7 @@ export function updateInventoryHUD() {
 }
 
 export function updateEnterButton(bestIdx, car) {
+  if (!uiRefs.btnEnterEl) return;
   if (bestIdx >= 0 && car) {
     uiRefs.btnEnterEl.style.display = 'flex';
     if (car.driverId && car.driverId !== netState.myId) {
@@ -132,14 +134,14 @@ export function updateEnterButton(bestIdx, car) {
 }
 
 export function updateHUD(speedText, distKm) {
-  uiRefs.speedEl.textContent = speedText;
-  uiRefs.distEl.textContent = distKm.toFixed(2) + ' КМ';
+  if (uiRefs.speedEl) uiRefs.speedEl.textContent = speedText;
+  if (uiRefs.distEl) uiRefs.distEl.textContent = distKm.toFixed(2) + ' КМ';
 }
 
 export function updateFriendHUD(nearestDist, sampleGap) {
   if (nearestDist < Infinity) {
-    uiRefs.friendDistEl.textContent = 'ДРУГ: ' + Math.round(nearestDist) + ' М';
-    uiRefs.netRateEl.textContent = 'ОБН: ' + Math.round(sampleGap) + ' мс';
+    if (uiRefs.friendDistEl) uiRefs.friendDistEl.textContent = 'ДРУГ: ' + Math.round(nearestDist) + ' М';
+    if (uiRefs.netRateEl) uiRefs.netRateEl.textContent = 'ОБН: ' + Math.round(sampleGap) + ' мс';
   }
 }
 
@@ -162,10 +164,11 @@ export function updateOnlineHUD() {
 }
 
 export function setLobbyStatus(text) {
-  uiRefs.lobbyStatus.textContent = text;
+  if (uiRefs.lobbyStatus) uiRefs.lobbyStatus.textContent = text;
 }
 
 export function setNetStatus(text, color) {
+  if (!uiRefs.netStatusEl) return;
   uiRefs.netStatusEl.textContent = text;
   if (color) uiRefs.netStatusEl.style.color = color;
 }
