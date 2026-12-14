@@ -5,7 +5,6 @@ import { GAME_CONSTANTS, player, cars, netState } from './state.js';
 import { scene } from './engine.js';
 import { createCharacterMesh, updateCarLightsVisual } from './vehicles.js';
 import { uiRefs, updateOnlineHUD, setLobbyStatus, setNetStatus } from './ui.js';
-import { startRadioIntro } from './radio-intro.js';
 
 const decoder = new TextDecoder();
 
@@ -54,9 +53,9 @@ export function connectToRoom(code, isHost) {
   for (const p of netState.remotePlayers.values()) scene.remove(p.char.root);
   netState.remotePlayers.clear();
 
-  player.x = isHost ? -4.35 : -3.55;
-  player.z = 8.55;
-  player.yaw = 1.15;
+  player.x = isHost ? 1.4 : 3.2;
+  player.z = 15.2;
+  player.yaw = 0.12;
 
   const brokerUrl = uiRefs.serverSelect.value;
   netState.currentTopic = GAME_CONSTANTS.TOPIC_BASE + code;
@@ -88,7 +87,6 @@ export function connectToRoom(code, isHost) {
       uiRefs.lobbyEl.style.display = 'none';
       updateOnlineHUD();
       sendMyState(true);
-      startRadioIntro();
     });
   });
 
@@ -245,7 +243,6 @@ export function initNetwork() {
   document.getElementById('btn-solo').onclick = () => {
     uiRefs.lobbyEl.style.display = 'none';
     setNetStatus('СОЛО');
-    startRadioIntro();
   };
 
   uiRefs.btnTp.onclick = () => {
