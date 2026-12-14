@@ -26,7 +26,7 @@ import {
 import { sendMyState, initNetwork } from './network.js';
 import { initControls } from './controls.js';
 
-// Инициализация мира (порядок важен для зон расчистки леса)
+// Инициализация мира
 initWorldLocations();
 initEnvironment();
 initVehicles();
@@ -49,24 +49,32 @@ function animate(now) {
   let looped = false;
   let speedLabel = 'ПЕШКОМ';
 
-  // ---------- РЕЖИМ: ПЕШКОМ ----------
+  // ---------- РЕЖИМ: ПЕШКОМ (АНАЛОГОВЫЙ ДЖОЙСТИК) ----------
   if (player.mode === 'walk') {
-    const moveF = (input.wFwd ? 1 : 0) - (input.wBack ? 1 : 0);
-    const moveS = (input.wRight ? 1 : 0) - (input.wLeft ? 1 : 0);
+    const keyF = (input.wFwd ? 1 : 0) - (input.wBack ? 1 : 0);
+    const keyS = (input.wRight ? 1 : 0) - (input.wLeft ? 1 : 0);
+
+    const moveF = keyF !== 0 ? keyF : -input.joyWalkY;
+    const moveS = keyS !== 0 ? keyS : input.joyWalkX;
     const walkMax = 5.4;
 
     let vx = 0;
     let vz = 0;
-    if (moveF !== 0 || moveS !== 0) {
-      const norm = 1 / Math.hypot(moveF, moveS);
-      const mf = moveF * norm;
-      const ms = moveS * norm;
+    const rawMag = Math.hypot(moveF, moveS);
+
+    if (rawMag > 0.001) {
+      const clampedMag = Math.min(1, rawMag);
+      const mf = moveF / rawMag;
+      const ms = moveS / rawMag;
+      const currentSpeed = walkMax * clampedMag;
+
       const sinY = Math.sin(player.yaw);
       const cosY = Math.cos(player.yaw);
-      vx = (-sinY * mf + cosY * ms) * walkMax;
-      vz = (-cosY * mf - sinY * ms) * walkMax;
-      player.walkSpeed = walkMax;
-      player.walkPhase += dt * 9.5;
+      vx = (-sinY * mf + cosY * ms) * currentSpeed;
+      vz = (-cosY * mf - sinY * ms) * currentSpeed;
+
+      player.walkSpeed = currentSpeed;
+      player.walkPhase += dt * (4.5 + 5.0 * clampedMag);
     } else {
       player.walkSpeed = 0;
     }
@@ -75,7 +83,8 @@ function animate(now) {
     player.z += vz * dt;
     resolvePlayerCollisions();
 
-    const targetBob = player.walkSpeed > 0.1 ? Math.sin(player.walkPhase) * 0.055 : 0;
+    const speedRatio = player.walkSpeed / walkMax;
+    const targetBob = speedRatio > 0.05 ? Math.sin(player.walkPhase) * 0.055 * speedRatio : 0;
     camState.bobY += (targetBob - camState.bobY) * (1 - Math.exp(-12 * dt));
 
     camera.position.set(player.x, 1.66 + camState.bobY, player.z);
@@ -97,7 +106,7 @@ function animate(now) {
     speedLabel = 'ПЕШКОМ';
   }
 
-  // ---------- РЕЖИМ: ЗА РУЛЕМ ----------
+  // ---------- РЕЖИМ: ЗА РУЛЕМ (АНАЛОГОВОЕ РУЛЕНИЕ) ----------
   else if (player.mode === 'car' && player.carIdx >= 0) {
     const car = cars[player.carIdx];
     const accel = car.isSUV ? 13.5 : 15.0;
@@ -110,8 +119,17 @@ function animate(now) {
     car.speed = Math.max(-8.5, Math.min(maxSpeed, car.speed));
     car.braking = input.brake;
 
-    const targetSteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
-    car.steerAngle += (targetSteer - car.steerAngle) * (1 - Math.exp(-8.5 * dt));
+    // Плавная нелинейная кривая для точного удержания на прямых и крутых шпильках
+    const keySteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+    let targetSteer = 0;
+    if (keySteer !== 0) {
+      targetSteer = keySteer;
+    } else if (input.joySteerX !== 0) {
+      const ax = Math.abs(input.joySteerX);
+      targetSteer = -Math.sign(input.joySteerX) * Math.pow(ax, 1.15);
+    }
+
+    car.steerAngle += (targetSteer - car.steerAngle) * (1 - Math.exp(-11.0 * dt));
 
     car.angVel = 0;
     if (Math.abs(car.speed) > 0.2) {
