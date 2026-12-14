@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>WINTER DRIVE 98</title>
+
+  <link rel="stylesheet" href="css/main.css" />
+  <link rel="stylesheet" href="css/controls.css" />
+  <link rel="stylesheet" href="css/story.css" />
+</head>
+<body>
+
+  <!-- Верхний HUD -->
+  <div id="hud">
+    <div class="hud-box">
+      <div id="speed-display">ПЕШКОМ</div>
+      <div id="dist-display">0.00 КМ</div>
+      <div id="friend-dist" style="color:#9ec5ff; display:none;">ДРУГ: --</div>
+    </div>
+    <div style="text-align: right;">
+      <div class="hud-box">
+        <div id="net-status">ОФФЛАЙН</div>
+        <div id="room-display">---</div>
+        <div id="net-rate" style="color:#8aa2c4; font-size:10px; display:none;">ОБН: -- мс</div>
+      </div>
+      <button id="btn-tp">К ДРУГУ</button>
+    </div>
+  </div>
+
+  <div id="hint-bar"></div>
+
+  <!-- Сюжетные оверлеи (радио-интро, моргание, субтитры) -->
+  <div id="story-overlays"></div>
+
+  <!-- Меню подключения -->
+  <div id="lobby">
+    <h1>WINTER DRIVE 98</h1>
+    <p>PS1 ONLINE • V5 (MULTI-FILE)</p>
+    <div class="panel">
+      <select id="server-select">
+        <option value="wss://broker.hivemq.com:8884/mqtt">СЕРВЕР 1 (HiveMQ — быстрый)</option>
+        <option value="wss://broker.emqx.io:8084/mqtt">СЕРВЕР 2 (EMQX — запасной)</option>
+        <option value="wss://test.mosquitto.org:8081">СЕРВЕР 3 (Mosquitto — резерв)</option>
+      </select>
+      <button class="btn" id="btn-host">Создать комнату</button>
+      <div class="row">
+        <input id="room-input" type="tel" maxlength="4" placeholder="КОД" />
+        <button class="btn" id="btn-join" style="flex: 1;">Войти</button>
+      </div>
+      <button class="btn secondary" id="btn-solo">Тест одному</button>
+      <div id="lobby-status">Оба игрока должны выбрать один сервер</div>
+    </div>
+  </div>
+
+  <!-- Управление ПЕШКОМ -->
+  <div id="controls-walk">
+    <div class="dpad">
+      <div class="ctrl-btn" id="btn-walk-fwd">▲</div>
+      <div class="ctrl-btn" id="btn-walk-left">◀</div>
+      <div class="ctrl-btn" id="btn-walk-back">▼</div>
+      <div class="ctrl-btn" id="btn-walk-right">▶</div>
+    </div>
+    <div id="walk-right-col">
+      <div id="btn-enter" class="ctrl-btn action" style="display:none;">СЕСТЬ</div>
+      <div id="look-hint">СВАЙП — ОСМОТРЕТЬСЯ</div>
+    </div>
+  </div>
+
+  <!-- Управление в МАШИНЕ -->
+  <div id="controls-car">
+    <div class="ctrl-group">
+      <div class="ctrl-btn" id="btn-left">◀</div>
+      <div class="ctrl-btn" id="btn-right">▶</div>
+    </div>
+    <div class="ctrl-col">
+      <div class="ctrl-btn action exit" id="btn-exit">ВЫЙТИ</div>
+      <div class="ctrl-group">
+        <div class="ctrl-btn pedal" id="btn-brake">ТОРМОЗ</div>
+        <div class="ctrl-btn pedal" id="btn-gas">ГАЗ</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Внешние библиотеки -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/5.17.0/mqtt.min.js"></script>
+
+  <!-- Модули игры (порядок подключения важен) -->
+  <script src="js/config.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/physics.js"></script>
+  <script src="js/world/road.js"></script>
+  <script src="js/world/cabin.js"></script>
+  <script src="js/world/gasStation.js"></script>
+  <script src="js/world/props.js"></script>
+  <script src="js/entities.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/story.js"></script>
+  <script src="js/input.js"></script>
+  <script src="js/interact.js"></script>
+  <script src="js/controllers.js"></script>
+  <script src="js/network.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
