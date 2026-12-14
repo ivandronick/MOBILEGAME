@@ -10,73 +10,11 @@
 </head>
 <body>
 
-  <!-- Экран вступления: старое радио в темноте -->
-  <div id="radio-intro-screen">
-    <button id="btn-skip-intro" type="button">ПРОПУСТИТЬ ▸▸</button>
-
-    <div id="radio-unit">
-      <div class="radio-antenna"></div>
-      <div class="radio-body">
-        <div class="radio-top-bar">
-          <span class="radio-brand">ЭФИР-98 • УКВ</span>
-          <div class="radio-lamp-wrap">
-            <span class="radio-lamp-label">СИГНАЛ</span>
-            <div id="radio-lamp" class="radio-lamp"></div>
-          </div>
-        </div>
-
-        <div class="radio-dial-window">
-          <div class="radio-scale-marks">
-            <span>88</span>
-            <span>92</span>
-            <span>96</span>
-            <span>100</span>
-            <span id="radio-target-mark" class="target-freq">104.8</span>
-            <span>108</span>
-          </div>
-          <div id="radio-needle" class="radio-needle"></div>
-          <div id="radio-freq-readout">91.4 МГц</div>
-        </div>
-
-        <div class="radio-bottom-row">
-          <div class="radio-speaker">
-            <div></div><div></div><div></div><div></div><div></div>
-          </div>
-          <div class="radio-knob-area">
-            <div id="radio-knob" class="radio-knob">
-              <div class="radio-knob-cap">
-                <div id="radio-knob-marker" class="radio-knob-marker"></div>
-              </div>
-            </div>
-            <span class="radio-knob-label">ЧАСТОТА</span>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div id="radio-prompt">Настрой частоту</div>
-    <div id="radio-voice-box"></div>
-  </div>
-
-  <!-- Анимация моргания при пробуждении в доме -->
-  <div id="blink-overlay">
-    <div id="eyelid-top" class="eyelid"></div>
-    <div id="eyelid-bottom" class="eyelid"></div>
-  </div>
-
-  <!-- Субтитры мыслей персонажа / сюжета -->
-  <div id="story-subtitle"></div>
-
-  <!-- Центральная точка прицела для взаимодействия с предметами -->
-  <div id="crosshair"></div>
-
   <!-- Верхний HUD -->
   <div id="hud">
     <div class="hud-box">
       <div id="speed-display">ПЕШКОМ</div>
       <div id="dist-display">0.00 КМ</div>
-      <div id="fuel-display" style="color:#79e6a8; display:none;">БАК: 28%</div>
-      <div id="hud-inventory" style="color:#ffd166; display:none;"></div>
       <div id="friend-dist" style="color:#9ec5ff; display:none;">ДРУГ: --</div>
     </div>
     <div style="text-align: right;">
@@ -111,28 +49,25 @@
     </div>
   </div>
 
-  <!-- Управление ПЕШКОМ (аналоговый джойстик) -->
+  <!-- Управление ПЕШКОМ -->
   <div id="controls-walk">
-    <div class="joystick-zone" id="joy-walk">
-      <div class="joystick-base">
-        <div class="joystick-knob" id="joy-walk-knob"></div>
-      </div>
+    <div class="dpad">
+      <div class="ctrl-btn" id="btn-walk-fwd">▲</div>
+      <div class="ctrl-btn" id="btn-walk-left">◀</div>
+      <div class="ctrl-btn" id="btn-walk-back">▼</div>
+      <div class="ctrl-btn" id="btn-walk-right">▶</div>
     </div>
     <div id="walk-right-col">
-      <div id="btn-interact" class="ctrl-btn action interact" style="display:none;">ОСМОТРЕТЬ</div>
       <div id="btn-enter" class="ctrl-btn action" style="display:none;">СЕСТЬ</div>
       <div id="look-hint">СВАЙП — ОСМОТРЕТЬСЯ</div>
     </div>
   </div>
 
-  <!-- Управление в МАШИНЕ (аналоговый рулевой джойстик + педали) -->
+  <!-- Управление в МАШИНЕ -->
   <div id="controls-car">
-    <div class="joystick-zone steer" id="joy-car">
-      <div class="joystick-base">
-        <span class="joy-arrow left">◀</span>
-        <span class="joy-arrow right">▶</span>
-        <div class="joystick-knob" id="joy-car-knob"></div>
-      </div>
+    <div class="ctrl-group">
+      <div class="ctrl-btn" id="btn-left">◀</div>
+      <div class="ctrl-btn" id="btn-right">▶</div>
     </div>
     <div class="ctrl-col">
       <div class="ctrl-btn action exit" id="btn-exit">ВЫЙТИ</div>
