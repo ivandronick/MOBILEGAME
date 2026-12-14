@@ -2,6 +2,8 @@
 // ГЛОБАЛЬНЫЕ КОНСТАНТЫ И СОСТОЯНИЕ ИГРЫ
 // ==========================================
 
+const CABIN_POS = { x: -34.0, z: 11.0 };
+
 export const GAME_CONSTANTS = {
   FOG_COLOR: 0x09101d,
   CELL_SIZE: 18,
@@ -11,11 +13,23 @@ export const GAME_CONSTANTS = {
   GAS_STATION_DIST: 1000, // Ровно 1.00 км от старта
   FUEL_OUT_DIST: 900,     // За 100 м до АЗС кончается бензин
   TOPIC_BASE: 'ivandronick/winterdrive98/v6/',
-  CABIN_POS: { x: -44.0, z: 14.0 },
-  PLAYER_SPAWN_OFFSETS: {
-    host:   { x: 0.85, z: -0.65 },
-    client: { x: 1.65, z: -0.65 }
-  },
+
+  // Позиция дома в глубине леса, точки пробуждения и лесная тропа до дороги
+  CABIN_POS,
+  PLAYER_SPAWN_HOST:  { x: CABIN_POS.x + 0.85, z: CABIN_POS.z - 0.65, yaw: 1.15 },
+  PLAYER_SPAWN_GUEST: { x: CABIN_POS.x + 1.15, z: CABIN_POS.z + 0.45, yaw: 1.35 },
+  CABIN_PATH_WAYPOINTS: [
+    { x: -30.2, z: 11.3 },
+    { x: -25.8, z: 10.8 },
+    { x: -20.8, z:  8.2 },
+    { x: -16.2, z:  4.4 },
+    { x: -12.0, z:  1.0 },
+    { x:  -8.5, z: -0.6 },
+    { x:  -5.4, z: -0.8 }
+  ],
+  PARKING_POCKET: { minX: -11.2, maxX: -4.6, minZ: -11.8, maxZ: 2.8 },
+  CAR_LANTERN_POS: { x: -9.6, z: -6.2 },
+
   FALLEN_TREE_SPECS: [
     { dist: 485, side: 1 },  // 1-е дерево падает справа -> объезд слева
     { dist: 1515, side: -1 } // 2-е дерево падает слева -> объезд справа
@@ -25,24 +39,23 @@ export const GAME_CONSTANTS = {
     1060, 1190, 1340, 1445, 1610, 1760, 1920, 2080, 2210
   ],
   JACKET_COLORS: [0x3b6e8c, 0xa84339, 0x4b7a4f, 0x8f6b32],
-  // Одна общая машина на придорожном кармане у выхода лесной тропы
+
+  // Одна машина у обочины дороги на выходе с лесной тропы
   CAR_CONFIGS: [
-    { name: 'ВИШНЕВАЯ 2107', color: 0x6e1b22, x: -7.8, z: -6.0, rotY: -0.22, isSUV: false }
+    { name: 'ВИШНЕВАЯ 2107', color: 0x6e1b22, x: -6.35, z: -4.2, rotY: -0.14, isSUV: false }
   ]
 };
-
-const DEFAULT_SPAWN_X = GAME_CONSTANTS.CABIN_POS.x + GAME_CONSTANTS.PLAYER_SPAWN_OFFSETS.host.x;
-const DEFAULT_SPAWN_Z = GAME_CONSTANTS.CABIN_POS.z + GAME_CONSTANTS.PLAYER_SPAWN_OFFSETS.host.z;
 
 // Состояние локального игрока
 export const player = {
   mode: 'walk', // 'intro' | 'walk' | 'car'
   carIdx: -1,
-  x: DEFAULT_SPAWN_X,
-  z: DEFAULT_SPAWN_Z,
-  spawnX: DEFAULT_SPAWN_X,
-  spawnZ: DEFAULT_SPAWN_Z,
-  yaw: 1.15,
+  x: GAME_CONSTANTS.PLAYER_SPAWN_HOST.x,
+  z: GAME_CONSTANTS.PLAYER_SPAWN_HOST.z,
+  yaw: GAME_CONSTANTS.PLAYER_SPAWN_HOST.yaw,
+  spawnX: GAME_CONSTANTS.PLAYER_SPAWN_HOST.x,
+  spawnZ: GAME_CONSTANTS.PLAYER_SPAWN_HOST.z,
+  spawnYaw: GAME_CONSTANTS.PLAYER_SPAWN_HOST.yaw,
   pitch: -0.04,
   walkSpeed: 0,
   walkPhase: 0,
