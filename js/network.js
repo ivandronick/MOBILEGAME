@@ -1,12 +1,20 @@
 // ==========================================
-// ОНЛАЙН-МУЛЬТИПЛЕЕР И КНОПКИ ЛОББИ
+// ОНЛАЙН-МУЛЬТИПЛЕЕР, КНОПКИ ЛОББИ И СИНХРОНИЗАЦИЯ КЛЮЧЕЙ / ДВЕРИ АЗС
 // ==========================================
 import { GAME_CONSTANTS, player, cars, netState } from './state.js';
 import { scene } from './engine.js';
 import { createCharacterMesh, updateCarLightsVisual } from './vehicles.js';
-import { uiRefs, updateOnlineHUD, setLobbyStatus, setNetStatus } from './ui.js';
+import {
+  uiRefs,
+  showHint,
+  updateInventoryHUD,
+  updateOnlineHUD,
+  setLobbyStatus,
+  setNetStatus
+} from './ui.js';
 import { startRadioIntro } from './radio-intro.js';
 import { unlockFeedback } from './feedback.js';
+import { worldLocations, setStationDoorOpen } from './world-locations.js';
 
 const decoder = new TextDecoder();
 
@@ -44,6 +52,20 @@ export function sendCarPark(carIdx) {
   netState.mqttClient.publish(netState.currentTopic, payload, { qos: 0 });
 }
 
+// Синхронизация подбора ключей от АЗС (гарантирует одного владельца в комнате)
+export function sendKeysClaim(ownerId) {
+  if (!netState.mqttClient || !netState.isConnected || !netState.currentTopic || !ownerId) return;
+  const payload = ['K', netState.myId, ownerId].join('|');
+  netState.mqttClient.publish(netState.currentTopic, payload, { qos: 1 });
+}
+
+// Синхронизация открытия двери АЗС, чтобы второй игрок тоже мог зайти внутрь
+export function sendStationDoorSync(unlocked, isOpen) {
+  if (!netState.mqttClient || !netState.isConnected || !netState.currentTopic) return;
+  const payload = ['D', netState.myId, 'station', unlocked ? 1 : 0, isOpen ? 1 : 0].join('|');
+  netState.mqttClient.publish(netState.currentTopic, payload, { qos: 1 });
+}
+
 export function connectToRoom(code, isHost) {
   if (typeof mqtt === 'undefined') {
     setLobbyStatus('Ошибка: не загрузилась библиотека сети. Обнови страницу.');
@@ -54,6 +76,14 @@ export function connectToRoom(code, isHost) {
   }
   for (const p of netState.remotePlayers.values()) scene.remove(p.char.root);
   netState.remotePlayers.clear();
+
+  // Сброс владения ключами перед входом в новую комнату
+  player.storyFlags.gasKeysOwner = null;
+  player.storyFlags.hasGasKeys = false;
+  const keyInvIdx = player.inventory.indexOf('КЛЮЧИ ОТ АЗС');
+  if (keyInvIdx !== -1) player.inventory.splice(keyInvIdx, 1);
+  if (worldLocations.gasKeysMesh) worldLocations.gasKeysMesh.visible = true;
+  updateInventoryHUD();
 
   player.x = isHost ? -4.35 : -3.55;
   player.z = 8.55;
@@ -100,6 +130,51 @@ export function connectToRoom(code, isHost) {
     const id = parts[1];
     if (!id || id === netState.myId) return;
 
+    // 1) Событие: кто-то забрал ключи от АЗС
+    if (type === 'K' && parts.length >= 3) {
+      const ownerId = parts[2];
+      if (!ownerId) return;
+
+      if (player.storyFlags.gasKeysOwner === null) {
+        player.storyFlags.gasKeysOwner = ownerId;
+        player.storyFlags.hasGasKeys = false;
+        if (worldLocations.gasKeysMesh) worldLocations.gasKeysMesh.visible = false;
+        showHint('ДРУГ ЗАБРАЛ КЛЮЧИ ОТ АЗС', 2800);
+      } else if (player.storyFlags.gasKeysOwner === netState.myId && ownerId !== netState.myId) {
+        // Одновременный подбор: детерминированный арбитраж по ID оставляет ключи строго одному игроку
+        if (ownerId < netState.myId) {
+          player.storyFlags.gasKeysOwner = ownerId;
+          player.storyFlags.hasGasKeys = false;
+          const idx = player.inventory.indexOf('КЛЮЧИ ОТ АЗС');
+          if (idx !== -1) player.inventory.splice(idx, 1);
+          if (worldLocations.gasKeysMesh) worldLocations.gasKeysMesh.visible = false;
+          updateInventoryHUD();
+          showHint('ДРУГ УСПЕЛ ЗАБРАТЬ КЛЮЧИ ПЕРВЫМ', 2800);
+        } else {
+          sendKeysClaim(netState.myId);
+        }
+      } else if (ownerId !== netState.myId) {
+        player.storyFlags.gasKeysOwner = ownerId;
+        if (worldLocations.gasKeysMesh) worldLocations.gasKeysMesh.visible = false;
+      }
+      return;
+    }
+
+    // 2) Событие: открытие/разблокировка двери АЗС
+    if (type === 'D' && parts.length >= 5 && parts[2] === 'station') {
+      const unlocked = parts[3] === '1';
+      const isOpen = parts[4] === '1';
+      if (unlocked && !player.storyFlags.stationDoorUnlocked) {
+        player.storyFlags.stationDoorUnlocked = true;
+        showHint('ДРУГ ОТКРЫЛ ДВЕРЬ АЗС КЛЮЧОМ', 2600);
+      }
+      if (player.storyFlags.stationDoorOpen !== isOpen) {
+        setStationDoorOpen(isOpen);
+      }
+      return;
+    }
+
+    // 3) Событие: парковка машины
     if (type === 'C' && parts.length >= 6) {
       const cIdx = parseInt(parts[2], 10);
       const cx = parseFloat(parts[3]);
@@ -157,8 +232,16 @@ export function connectToRoom(code, isHost) {
       };
       netState.remotePlayers.set(id, p);
       updateOnlineHUD();
+
+      // Синхронизируем состояние мира для нового/подключившегося позже игрока
       if (netState.lastTouchedCarIdx >= 0 && cars[netState.lastTouchedCarIdx].driverId === null) {
         sendCarPark(netState.lastTouchedCarIdx);
+      }
+      if (player.storyFlags.gasKeysOwner) {
+        sendKeysClaim(player.storyFlags.gasKeysOwner);
+      }
+      if (player.storyFlags.stationDoorUnlocked) {
+        sendStationDoorSync(true, player.storyFlags.stationDoorOpen);
       }
     } else {
       const gap = now - p.lastSeen;
