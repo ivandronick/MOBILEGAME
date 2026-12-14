@@ -1,36 +1,12 @@
 // ==========================================
-// УПРАВЛЕНИЕ: ДЖОЙСТИКИ С ПЛАВАЮЩИМ ЦЕНТРОМ, ПЕДАЛИ, ОБЗОР, ВЗАИМОДЕЙСТВИЕ
+// УПРАВЛЕНИЕ: МУЛЬТИТАЧ, ОБЗОР, ПОСАДКА/ВЫХОД ИЗ АВТО
+// (Изолированный модуль для замены кнопок на джойстик)
 // ==========================================
 import { player, camState, input, cars, netState, uiState } from './state.js';
 import { scene, camera, renderer } from './engine.js';
 import { fpInterior, updateCarLightsVisual, resolvePlayerCollisions } from './vehicles.js';
 import { uiRefs, showHint, setControlsMode } from './ui.js';
 import { sendMyState, sendCarPark } from './network.js';
-import { triggerCurrentInteraction } from './interactions.js';
-import {
-  unlockFeedback,
-  feedbackJoystickEngage,
-  feedbackCarLatch
-} from './feedback.js';
-
-let walkJoystick = null;
-let carJoystick = null;
-
-function resetAllInputs() {
-  input.left = false;
-  input.right = false;
-  input.gas = false;
-  input.brake = false;
-  input.wFwd = false;
-  input.wBack = false;
-  input.wLeft = false;
-  input.wRight = false;
-  input.joyWalkX = 0;
-  input.joyWalkY = 0;
-  input.joySteerX = 0;
-  if (walkJoystick) walkJoystick.reset();
-  if (carJoystick) carJoystick.reset();
-}
 
 export function enterCar(idx) {
   const car = cars[idx];
@@ -40,10 +16,6 @@ export function enterCar(idx) {
     return;
   }
 
-  unlockFeedback();
-  feedbackCarLatch(true);
-
-  resetAllInputs();
   player.mode = 'car';
   player.carIdx = idx;
   car.driverId = netState.myId;
@@ -72,13 +44,9 @@ export function exitCar() {
   const car = cars[player.carIdx];
   const exitedIdx = player.carIdx;
 
-  unlockFeedback();
-  feedbackCarLatch(false);
-
   const sideX = car.x - Math.cos(car.rotY) * 1.65;
   const sideZ = car.z + Math.sin(car.rotY) * 1.65;
 
-  resetAllInputs();
   car.driverId = null;
   car.speed = 0;
   car.angVel = 0;
@@ -103,155 +71,10 @@ export function exitCar() {
   sendMyState(false);
 }
 
-function createDynamicJoystick(zoneId, knobId, opts) {
-  const zone = document.getElementById(zoneId);
-  const base = zone.querySelector('.joystick-base');
-  const knob = document.getElementById(knobId);
-  const maxRadius = opts.maxRadius || 36;
-  const deadzone = opts.deadzone || 0.12;
-  const lockY = !!opts.lockY;
-  const centerDetent = !!opts.centerDetent;
-
-  let activeTouchId = null;
-  let mouseDown = false;
-  let originX = 0;
-  let originY = 0;
-  let wasEngaged = false;
-  let lastSteerSign = 0;
-
-  function applyDeadzone(val) {
-    const abs = Math.abs(val);
-    if (abs <= deadzone) return 0;
-    return Math.sign(val) * ((abs - deadzone) / (1 - deadzone));
-  }
-
-  function updateFromClient(clientX, clientY) {
-    let dx = clientX - originX;
-    let dy = lockY ? 0 : clientY - originY;
-    const dist = Math.hypot(dx, dy);
-
-    if (dist > maxRadius) {
-      const scale = maxRadius / dist;
-      dx *= scale;
-      dy *= scale;
-    }
-
-    knob.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
-
-    const normX = applyDeadzone(dx / maxRadius);
-    const normY = lockY ? 0 : applyDeadzone(dy / maxRadius);
-
-    const isEngaged = Math.hypot(normX, normY) > 0;
-    if (isEngaged && !wasEngaged) {
-      feedbackJoystickEngage();
-    }
-    wasEngaged = isEngaged;
-
-    if (centerDetent && normX !== 0) {
-      const sign = Math.sign(normX);
-      if (lastSteerSign !== 0 && sign !== lastSteerSign) {
-        feedbackJoystickEngage();
-      }
-      lastSteerSign = sign;
-    }
-
-    opts.onChange(normX, normY);
-  }
-
-  function reset() {
-    activeTouchId = null;
-    mouseDown = false;
-    wasEngaged = false;
-    lastSteerSign = 0;
-    zone.classList.remove('active');
-    if (base) base.style.transform = 'translate3d(0px, 0px, 0)';
-    knob.style.transform = 'translate3d(0px, 0px, 0)';
-    opts.onChange(0, 0);
-  }
-
-  function beginAt(clientX, clientY) {
-    unlockFeedback();
-    const rect = zone.getBoundingClientRect();
-    const restX = rect.left + rect.width * 0.5;
-    const restY = rect.top + rect.height * 0.5;
-
-    const edgeMargin = 60;
-    originX = Math.max(edgeMargin, Math.min(window.innerWidth * 0.48, clientX));
-    originY = Math.max(window.innerHeight * 0.42, Math.min(window.innerHeight - edgeMargin, clientY));
-
-    const baseShiftX = originX - restX;
-    const baseShiftY = originY - restY;
-
-    zone.classList.add('active');
-    if (base) {
-      base.style.transform = `translate3d(${baseShiftX.toFixed(1)}px, ${baseShiftY.toFixed(1)}px, 0)`;
-    }
-    updateFromClient(clientX, clientY);
-  }
-
-  zone.addEventListener('touchstart', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (activeTouchId !== null || e.changedTouches.length === 0) return;
-    const t = e.changedTouches[0];
-    activeTouchId = t.identifier;
-    beginAt(t.clientX, t.clientY);
-  }, { passive: false });
-
-  zone.addEventListener('touchmove', (e) => {
-    if (activeTouchId === null) return;
-    for (let i = 0; i < e.changedTouches.length; i++) {
-      const t = e.changedTouches[i];
-      if (t.identifier === activeTouchId) {
-        e.preventDefault();
-        e.stopPropagation();
-        updateFromClient(t.clientX, t.clientY);
-        break;
-      }
-    }
-  }, { passive: false });
-
-  function onTouchEnd(e) {
-    if (activeTouchId === null) return;
-    for (let i = 0; i < e.changedTouches.length; i++) {
-      if (e.changedTouches[i].identifier === activeTouchId) {
-        e.preventDefault();
-        reset();
-        break;
-      }
-    }
-  }
-
-  zone.addEventListener('touchend', onTouchEnd, { passive: false });
-  zone.addEventListener('touchcancel', onTouchEnd, { passive: false });
-
-  zone.addEventListener('mousedown', (e) => {
-    e.preventDefault();
-    mouseDown = true;
-    beginAt(e.clientX, e.clientY);
-  });
-
-  window.addEventListener('mousemove', (e) => {
-    if (!mouseDown) return;
-    updateFromClient(e.clientX, e.clientY);
-  });
-
-  window.addEventListener('mouseup', () => {
-    if (mouseDown) reset();
-  });
-
-  return {
-    reset,
-    getTouchId: () => activeTouchId
-  };
-}
-
 function bindHoldBtn(id, key) {
   const el = document.getElementById(id);
   const onDown = (e) => {
     e.preventDefault();
-    e.stopPropagation();
-    unlockFeedback();
     input[key] = true;
     el.classList.add('active');
   };
@@ -271,43 +94,14 @@ function bindHoldBtn(id, key) {
 }
 
 export function initControls() {
-  window.addEventListener('touchstart', unlockFeedback, { passive: true, once: true });
-  window.addEventListener('mousedown', unlockFeedback, { passive: true, once: true });
-
-  walkJoystick = createDynamicJoystick('joy-walk', 'joy-walk-knob', {
-    maxRadius: 36,
-    deadzone: 0.14,
-    lockY: false,
-    centerDetent: false,
-    onChange: (nx, ny) => {
-      input.joyWalkX = nx;
-      input.joyWalkY = ny;
-    }
-  });
-
-  carJoystick = createDynamicJoystick('joy-car', 'joy-car-knob', {
-    maxRadius: 36,
-    deadzone: 0.08,
-    lockY: true,
-    centerDetent: true,
-    onChange: (nx) => {
-      input.joySteerX = nx;
-    }
-  });
-
+  bindHoldBtn('btn-left', 'left');
+  bindHoldBtn('btn-right', 'right');
   bindHoldBtn('btn-gas', 'gas');
   bindHoldBtn('btn-brake', 'brake');
-
-  // Кнопка контекстного взаимодействия (ключи на столе, дверь дома и т.д.)
-  function handleInteractPress(e) {
-    if (e) e.preventDefault();
-    unlockFeedback();
-    triggerCurrentInteraction();
-  }
-  if (uiRefs.btnInteractEl) {
-    uiRefs.btnInteractEl.addEventListener('touchstart', handleInteractPress, { passive: false });
-    uiRefs.btnInteractEl.addEventListener('click', handleInteractPress);
-  }
+  bindHoldBtn('btn-walk-fwd', 'wFwd');
+  bindHoldBtn('btn-walk-back', 'wBack');
+  bindHoldBtn('btn-walk-left', 'wLeft');
+  bindHoldBtn('btn-walk-right', 'wRight');
 
   function handleEnterPress(e) {
     if (e) e.preventDefault();
@@ -326,18 +120,13 @@ export function initControls() {
   uiRefs.btnExitEl.addEventListener('click', handleExitPress);
 
   window.addEventListener('keydown', (e) => {
-    unlockFeedback();
-    if (player.mode === 'intro') return;
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') { input.left = true; input.wLeft = true; }
     if (e.code === 'ArrowRight' || e.code === 'KeyD') { input.right = true; input.wRight = true; }
     if (e.code === 'ArrowUp' || e.code === 'KeyW') { input.gas = true; input.wFwd = true; }
     if (e.code === 'ArrowDown' || e.code === 'KeyS') { input.brake = true; input.wBack = true; }
     if (e.code === 'KeyE' || e.code === 'KeyF') {
-      if (player.mode === 'walk') {
-        if (!triggerCurrentInteraction()) handleEnterPress();
-      } else if (player.mode === 'car') {
-        exitCar();
-      }
+      if (player.mode === 'walk') handleEnterPress();
+      else exitCar();
     }
   });
 
@@ -352,24 +141,16 @@ export function initControls() {
   let lastLookY = 0;
 
   renderer.domElement.addEventListener('touchstart', (e) => {
-    unlockFeedback();
-    if (input.lookTouchId !== null || player.mode === 'intro') return;
-    const walkTid = walkJoystick ? walkJoystick.getTouchId() : null;
-    const carTid = carJoystick ? carJoystick.getTouchId() : null;
-
-    for (let i = 0; i < e.changedTouches.length; i++) {
-      const t = e.changedTouches[i];
-      if (t.identifier !== walkTid && t.identifier !== carTid) {
-        input.lookTouchId = t.identifier;
-        lastLookX = t.clientX;
-        lastLookY = t.clientY;
-        break;
-      }
+    if (input.lookTouchId === null && e.changedTouches.length > 0) {
+      const t = e.changedTouches[0];
+      input.lookTouchId = t.identifier;
+      lastLookX = t.clientX;
+      lastLookY = t.clientY;
     }
   }, { passive: true });
 
   renderer.domElement.addEventListener('touchmove', (e) => {
-    if (input.lookTouchId === null || player.mode === 'intro') return;
+    if (input.lookTouchId === null) return;
     for (let i = 0; i < e.changedTouches.length; i++) {
       const t = e.changedTouches[i];
       if (t.identifier === input.lookTouchId) {
