@@ -1,0 +1,82 @@
+// Стартовый домик (в обновлении п.1 сюда добавится интерьер, стол с ключами и открывающаяся дверь)
+const WorldCabin = (() => {
+  const cx = -5.2, cz = 9.2;
+  const cabin = new THREE.Group();
+  cabin.position.set(cx, 0, cz);
+
+  const logDark = new THREE.MeshLambertMaterial({ color: 0x5c3a21, flatShading: true });
+  const logLight = new THREE.MeshLambertMaterial({ color: 0x6f4729, flatShading: true });
+  const roofWood = new THREE.MeshLambertMaterial({ color: 0x3b2414, flatShading: true });
+  const snowMat = new THREE.MeshLambertMaterial({ color: 0xe2eefc, flatShading: true });
+  const windowGlow = new THREE.MeshBasicMaterial({ color: 0xffc764 });
+  const doorMat = new THREE.MeshLambertMaterial({ color: 0x3f2615, flatShading: true });
+  const chimneyMat = new THREE.MeshLambertMaterial({ color: 0x595252, flatShading: true });
+
+  const W = 5.4, D = 4.6, logH = 0.36, rows = 7;
+  const beamXGeo = new THREE.BoxGeometry(W + 0.85, logH * 0.94, 0.34);
+  const beamZGeo = new THREE.BoxGeometry(0.34, logH * 0.94, D + 0.85);
+
+  for (let i = 0; i < rows; i++) {
+    const y = logH * 0.5 + i * logH;
+    const mat = i % 2 === 0 ? logDark : logLight;
+    const frontLog = new THREE.Mesh(beamXGeo, mat); frontLog.position.set(0, y, D / 2);
+    const backLog = new THREE.Mesh(beamXGeo, mat);  backLog.position.set(0, y, -D / 2);
+    const leftLog = new THREE.Mesh(beamZGeo, mat);  leftLog.position.set(-W / 2, y + logH * 0.45, 0);
+    const rightLog = new THREE.Mesh(beamZGeo, mat); rightLog.position.set(W / 2, y + logH * 0.45, 0);
+    cabin.add(frontLog, backLog, leftLog, rightLog);
+  }
+
+  const wallTop = rows * logH + 0.15;
+  for (let step = 0; step < 4; step++) {
+    const wStep = W - step * 1.15;
+    const yStep = wallTop + step * 0.36;
+    const g1 = new THREE.Mesh(new THREE.BoxGeometry(wStep, 0.35, 0.32), logDark);
+    g1.position.set(0, yStep, D / 2);
+    const g2 = g1.clone(); g2.position.z = -D / 2;
+    cabin.add(g1, g2);
+  }
+
+  const slopeGeo = new THREE.BoxGeometry(3.6, 0.22, D + 1.4);
+  const snowSlopeGeo = new THREE.BoxGeometry(3.72, 0.16, D + 1.5);
+  const leftRoof = new THREE.Mesh(slopeGeo, roofWood); leftRoof.position.set(-1.42, wallTop + 0.72, 0); leftRoof.rotation.z = 0.52;
+  const leftSnow = new THREE.Mesh(snowSlopeGeo, snowMat); leftSnow.position.set(-1.46, wallTop + 0.87, 0); leftSnow.rotation.z = 0.52;
+  const rightRoof = new THREE.Mesh(slopeGeo, roofWood); rightRoof.position.set(1.42, wallTop + 0.72, 0); rightRoof.rotation.z = -0.52;
+  const rightSnow = new THREE.Mesh(snowSlopeGeo, snowMat); rightSnow.position.set(1.46, wallTop + 0.87, 0); rightSnow.rotation.z = -0.52;
+  cabin.add(leftRoof, leftSnow, rightRoof, rightSnow);
+
+  const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.5, 0.65), chimneyMat);
+  chimney.position.set(-1.1, wallTop + 1.55, -0.8);
+  cabin.add(chimney);
+
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.85, 0.95), doorMat);
+  door.position.set(W / 2 + 0.16, 0.95, 0.3);
+  const porch = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.24, 1.9), logLight);
+  porch.position.set(W / 2 + 0.6, 0.12, 0.3);
+  cabin.add(door, porch);
+
+  function makeWindow(x, y, z, rotY) {
+    const wg = new THREE.Group();
+    wg.add(
+      new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.85, 0.12), windowGlow),
+      new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.09, 0.16), roofWood),
+      new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.95, 0.16), roofWood)
+    );
+    wg.position.set(x, y, z);
+    wg.rotation.y = rotY;
+    cabin.add(wg);
+  }
+  makeWindow(0, 1.45, D / 2 + 0.15, 0);
+  makeWindow(0, 1.45, -D / 2 - 0.15, 0);
+  makeWindow(W / 2 + 0.15, 1.45, -1.15, Math.PI / 2);
+
+  const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.28, 0.24), windowGlow);
+  lantern.position.set(W / 2 + 0.35, 2.2, 0.3);
+  cabin.add(lantern);
+
+  EnvLights.register(cx + W / 2 + 1.5, 2.3, cz + 0.5, 0xffb85c, 2.1, 22, 'cabin_porch');
+  scene.add(cabin);
+
+  Physics.addBox(cx - W / 2 - 0.45, cx + W / 2 + 0.55, cz - D / 2 - 0.45, cz + D / 2 + 0.45, 'cabin_body');
+
+  return { group: cabin, x: cx, z: cz, door };
+})();
