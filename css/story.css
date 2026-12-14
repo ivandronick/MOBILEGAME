@@ -1,0 +1,7 @@
+/* Стили для сюжетных сцен: радио-интро, анимация моргания, субтитры, инвентарь */
+#story-overlays {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 25;
+}
