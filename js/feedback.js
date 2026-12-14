@@ -1,14 +1,18 @@
 // ==========================================
 // ПРОЦЕДУРНЫЙ ЗВУК (WEB AUDIO) И БЕЗОПАСНАЯ ВИБРАЦИЯ (ANDROID)
-// На iPhone WebKit блокирует вибрацию для сайтов — здесь работает только звук
 // ==========================================
 
 let audioCtx = null;
 let audioUnlocked = false;
 let lastTickTime = 0;
 let lastCollisionTime = 0;
+let lastRadioTickTime = 0;
 
-// Разблокировка Web Audio API при первом касании экрана (учитывает требования iOS Safari)
+// Непрерывный узел эфирного шипения для вступления с радио
+let radioNoiseNode = null;
+let radioFilterNode = null;
+let radioGainNode = null;
+
 export function unlockFeedback() {
   try {
     if (!audioCtx) {
@@ -35,7 +39,6 @@ if (typeof window !== 'undefined') {
   window.addEventListener('touchend', unlockFeedback, { passive: true });
 }
 
-// Безопасная вибрация (сработает на Android, на iPhone тихо проигнорируется)
 function vibrateSafe(pattern) {
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
@@ -44,7 +47,6 @@ function vibrateSafe(pattern) {
   } catch (_) {}
 }
 
-// Синтезированный микро-звук без внешних аудиофайлов
 function playTone(freqStart, freqEnd, duration, gainPeak, waveType = 'triangle') {
   if (!audioCtx || audioCtx.state !== 'running') return;
   try {
@@ -113,4 +115,103 @@ export function feedbackCollision(impactSpeed) {
   const startFreq = 92 + norm * 48;
   playTone(startFreq, 34, 0.09 + norm * 0.07, peak, 'sine');
   playTone(185, 52, 0.05 + norm * 0.04, peak * 0.42, 'triangle');
+}
+
+// ==========================================
+// ЗВУКИ ДЛЯ СТАРОГО РАДИО, КЛЮЧЕЙ И ДВЕРИ
+// ==========================================
+export function startRadioStatic() {
+  unlockFeedback();
+  if (!audioCtx || radioNoiseNode) return;
+  try {
+    const bufferSize = audioCtx.sampleRate * 2;
+    const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * 0.65;
+    }
+
+    const noise = audioCtx.createBufferSource();
+    noise.buffer = buffer;
+    noise.loop = true;
+
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 1150;
+    filter.Q.value = 1.4;
+
+    const gain = audioCtx.createGain();
+    gain.gain.value = 0.001;
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(audioCtx.destination);
+    noise.start();
+
+    radioNoiseNode = noise;
+    radioFilterNode = filter;
+    radioGainNode = gain;
+  } catch (_) {}
+}
+
+export function updateRadioStatic(proximity01, isLocked = false) {
+  if (!audioCtx || !radioGainNode || !radioFilterNode) return;
+  try {
+    const t = audioCtx.currentTime;
+    const targetGain = isLocked ? 0.032 : (0.045 + proximity01 * 0.04);
+    const targetFreq = isLocked ? 820 : (950 + proximity01 * 900);
+    radioGainNode.gain.setTargetAtTime(targetGain, t, 0.05);
+    radioFilterNode.frequency.setTargetAtTime(targetFreq, t, 0.05);
+  } catch (_) {}
+}
+
+export function stopRadioStatic() {
+  if (radioNoiseNode) {
+    try {
+      radioNoiseNode.stop();
+      radioNoiseNode.disconnect();
+    } catch (_) {}
+    radioNoiseNode = null;
+  }
+  if (radioFilterNode) {
+    try { radioFilterNode.disconnect(); } catch (_) {}
+    radioFilterNode = null;
+  }
+  if (radioGainNode) {
+    try { radioGainNode.disconnect(); } catch (_) {}
+    radioGainNode = null;
+  }
+}
+
+export function feedbackRadioTick() {
+  const now = performance.now();
+  if (now - lastRadioTickTime < 45) return;
+  lastRadioTickTime = now;
+  vibrateSafe(8);
+  playTone(980, 520, 0.014, 0.035, 'square');
+}
+
+export function feedbackRadioVoiceBlip(pitchBoost = 0) {
+  playTone(230 + pitchBoost + Math.random() * 65, 165 + pitchBoost * 0.5, 0.045, 0.045, 'sawtooth');
+}
+
+export function feedbackRadioShriek() {
+  vibrateSafe([60, 30, 80]);
+  playTone(620, 1480, 0.24, 0.16, 'sawtooth');
+  setTimeout(() => {
+    playTone(1350, 180, 0.28, 0.18, 'square');
+  }, 140);
+}
+
+export function feedbackPickupKeys() {
+  vibrateSafe([15, 25, 15]);
+  playTone(1480, 1820, 0.05, 0.075, 'triangle');
+  setTimeout(() => {
+    playTone(1960, 1520, 0.06, 0.07, 'sine');
+  }, 45);
+}
+
+export function feedbackDoorCreak(opening) {
+  vibrateSafe(22);
+  playTone(opening ? 135 : 175, opening ? 210 : 105, 0.16, 0.08, 'sawtooth');
 }
