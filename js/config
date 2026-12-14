@@ -1,0 +1,44 @@
+// Конфигурация игры и единое состояние (GameState)
+const MY_ID = 'p' + Math.random().toString(36).slice(2, 7);
+const TOPIC_BASE = 'ivandronick/winterdrive98/v5/';
+
+const CONFIG = {
+  fogColor: 0x09101d,
+  fogDensity: 0.020,
+  cellSize: 18,
+  roadHalfWidth: 5.6,
+  roadStep: 2.5,
+  roadCell: 24,
+  gasStationDist: 1000,
+  fallenTrees: [
+    { dist: 485, side: 1 },
+    { dist: 1515, side: -1 }
+  ],
+  lampDistances: [
+    45, 155, 265, 370, 520, 670, 820, 945,
+    1060, 1190, 1340, 1445, 1610, 1760, 1920, 2080, 2210
+  ],
+  jacketColors: [0x3b6e8c, 0xa84339, 0x4b7a4f, 0x8f6b32],
+  cars: [
+    { name: 'ВИШНЕВАЯ 2107', color: 0x6e1b22, x: -2.8, z: -4.5, isSUV: false },
+    { name: 'СИНЯЯ ВОЛГА',   color: 0x224675, x:  2.8, z: -8.5, isSUV: false },
+    { name: 'ЗЕЛЕНАЯ НИВА',  color: 0x2f5940, x: -2.8, z: -13.5, isSUV: true }
+  ]
+};
+
+const GameState = {
+  phase: 'lobby', // 'lobby' | 'intro' | 'playing'
+  totalTime: 0,
+  inventory: {
+    gasKeys: false,
+    canister: 'none' // 'none' | 'empty' | 'full'
+  },
+  flags: {
+    visitedGasStation: false,
+    cabinDoorOpen: false,
+    gasDoorOpen: false,
+    gasPowerOn: false,
+    fuelDepleted: false,
+    carRefueled: false
+  }
+};
