@@ -1075,7 +1075,7 @@ function buildStreetLamps() {
 }
 
 export function initWorldLocations() {
-  buildLogCabin(-5.2, 9.2);
+  buildLogCabin(GAME_CONSTANTS.CABIN_POS.x, GAME_CONSTANTS.CABIN_POS.z);
   buildGasStation(gasSample);
   GAME_CONSTANTS.FALLEN_TREE_SPECS.forEach(buildFallenTree);
   buildStreetLamps();
