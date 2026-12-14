@@ -49,13 +49,12 @@
     </div>
   </div>
 
-  <!-- Управление ПЕШКОМ -->
+  <!-- Управление ПЕШКОМ (аналоговый джойстик) -->
   <div id="controls-walk">
-    <div class="dpad">
-      <div class="ctrl-btn" id="btn-walk-fwd">▲</div>
-      <div class="ctrl-btn" id="btn-walk-left">◀</div>
-      <div class="ctrl-btn" id="btn-walk-back">▼</div>
-      <div class="ctrl-btn" id="btn-walk-right">▶</div>
+    <div class="joystick-zone" id="joy-walk">
+      <div class="joystick-base">
+        <div class="joystick-knob" id="joy-walk-knob"></div>
+      </div>
     </div>
     <div id="walk-right-col">
       <div id="btn-enter" class="ctrl-btn action" style="display:none;">СЕСТЬ</div>
@@ -63,11 +62,14 @@
     </div>
   </div>
 
-  <!-- Управление в МАШИНЕ -->
+  <!-- Управление в МАШИНЕ (аналоговый рулевой джойстик + педали) -->
   <div id="controls-car">
-    <div class="ctrl-group">
-      <div class="ctrl-btn" id="btn-left">◀</div>
-      <div class="ctrl-btn" id="btn-right">▶</div>
+    <div class="joystick-zone steer" id="joy-car">
+      <div class="joystick-base">
+        <span class="joy-arrow left">◀</span>
+        <span class="joy-arrow right">▶</span>
+        <div class="joystick-knob" id="joy-car-knob"></div>
+      </div>
     </div>
     <div class="ctrl-col">
       <div class="ctrl-btn action exit" id="btn-exit">ВЫЙТИ</div>
