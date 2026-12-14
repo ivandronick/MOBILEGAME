@@ -1,10 +1,10 @@
 // ==========================================
 // ГЛАВНЫЙ ИГРОВОЙ ЦИКЛ И СБОРКА МОДУЛЕЙ
 // ==========================================
-import { player, camState, input, cars, netState } from './state.js';
+import { GAME_CONSTANTS, player, camState, input, cars, netState } from './state.js';
 import { scene, camera, renderer, moonDisc, updateEnvLightPool } from './engine.js';
 import { roadSamples, gasSample, findNearestRoadSample } from './road.js';
-import { initWorldLocations } from './world-locations.js';
+import { initWorldLocations, worldLocations } from './world-locations.js';
 import { initEnvironment, updateWeather } from './world-environment.js';
 import {
   initVehicles,
@@ -18,6 +18,8 @@ import {
 } from './vehicles.js';
 import {
   showHint,
+  showStorySubtitle,
+  updateFuelHUD,
   updateEnterButton,
   updateHUD,
   updateFriendHUD,
@@ -25,8 +27,10 @@ import {
 } from './ui.js';
 import { sendMyState, initNetwork } from './network.js';
 import { initControls } from './controls.js';
+import { updateInteractions } from './interactions.js';
+import { feedbackFuelEmpty } from './feedback.js';
 
-// Инициализация мира (порядок важен для зон расчистки леса)
+// Инициализация мира
 initWorldLocations();
 initEnvironment();
 initVehicles();
@@ -43,30 +47,65 @@ function animate(now) {
   lastTime = now;
   totalTime += dt;
 
+  // Плавная анимация дверей дома и АЗС, рычага щитка и поблёскивания ключей/канистры
+  if (worldLocations.cabinDoorPivot) {
+    const targetDoorRot = player.storyFlags.cabinDoorOpen ? -1.48 : 0;
+    worldLocations.cabinDoorPivot.rotation.y +=
+      (targetDoorRot - worldLocations.cabinDoorPivot.rotation.y) * (1 - Math.exp(-10 * dt));
+  }
+  if (worldLocations.stationDoorPivot) {
+    const targetStationDoorRot = player.storyFlags.stationDoorOpen ? -1.48 : 0;
+    worldLocations.stationDoorPivot.rotation.y +=
+      (targetStationDoorRot - worldLocations.stationDoorPivot.rotation.y) * (1 - Math.exp(-10 * dt));
+  }
+  if (worldLocations.breakerLeverPivot) {
+    const targetLeverRot = player.storyFlags.stationPowerOn ? -0.65 : 0.65;
+    worldLocations.breakerLeverPivot.rotation.x +=
+      (targetLeverRot - worldLocations.breakerLeverPivot.rotation.x) * (1 - Math.exp(-12 * dt));
+  }
+  if (worldLocations.gasKeysMesh && worldLocations.gasKeysMesh.visible) {
+    worldLocations.gasKeysMesh.position.y = 0.84 + Math.sin(totalTime * 3.5) * 0.006;
+  }
+
   let focusX = player.x;
   let focusZ = player.z;
   let focusSpeed = 0;
   let looped = false;
   let speedLabel = 'ПЕШКОМ';
 
-  // ---------- РЕЖИМ: ПЕШКОМ ----------
-  if (player.mode === 'walk') {
-    const moveF = (input.wFwd ? 1 : 0) - (input.wBack ? 1 : 0);
-    const moveS = (input.wRight ? 1 : 0) - (input.wLeft ? 1 : 0);
+  // ---------- РЕЖИМ: ВСТУПЛЕНИЕ С РАДИО ----------
+  if (player.mode === 'intro') {
+    camera.position.set(player.x, 1.66, player.z);
+    camera.rotation.set(player.pitch, player.yaw, 0);
+    updateInteractions();
+  }
+
+  // ---------- РЕЖИМ: ПЕШКОМ (АНАЛОГОВЫЙ ДЖОЙСТИК) ----------
+  else if (player.mode === 'walk') {
+    const keyF = (input.wFwd ? 1 : 0) - (input.wBack ? 1 : 0);
+    const keyS = (input.wRight ? 1 : 0) - (input.wLeft ? 1 : 0);
+
+    const moveF = keyF !== 0 ? keyF : -input.joyWalkY;
+    const moveS = keyS !== 0 ? keyS : input.joyWalkX;
     const walkMax = 5.4;
 
     let vx = 0;
     let vz = 0;
-    if (moveF !== 0 || moveS !== 0) {
-      const norm = 1 / Math.hypot(moveF, moveS);
-      const mf = moveF * norm;
-      const ms = moveS * norm;
+    const rawMag = Math.hypot(moveF, moveS);
+
+    if (rawMag > 0.001) {
+      const clampedMag = Math.min(1, rawMag);
+      const mf = moveF / rawMag;
+      const ms = moveS / rawMag;
+      const currentSpeed = walkMax * clampedMag;
+
       const sinY = Math.sin(player.yaw);
       const cosY = Math.cos(player.yaw);
-      vx = (-sinY * mf + cosY * ms) * walkMax;
-      vz = (-cosY * mf - sinY * ms) * walkMax;
-      player.walkSpeed = walkMax;
-      player.walkPhase += dt * 9.5;
+      vx = (-sinY * mf + cosY * ms) * currentSpeed;
+      vz = (-cosY * mf - sinY * ms) * currentSpeed;
+
+      player.walkSpeed = currentSpeed;
+      player.walkPhase += dt * (4.5 + 5.0 * clampedMag);
     } else {
       player.walkSpeed = 0;
     }
@@ -75,7 +114,8 @@ function animate(now) {
     player.z += vz * dt;
     resolvePlayerCollisions();
 
-    const targetBob = player.walkSpeed > 0.1 ? Math.sin(player.walkPhase) * 0.055 : 0;
+    const speedRatio = player.walkSpeed / walkMax;
+    const targetBob = speedRatio > 0.05 ? Math.sin(player.walkPhase) * 0.055 * speedRatio : 0;
     camState.bobY += (targetBob - camState.bobY) * (1 - Math.exp(-12 * dt));
 
     camera.position.set(player.x, 1.66 + camState.bobY, player.z);
@@ -83,6 +123,8 @@ function animate(now) {
 
     focusX = player.x;
     focusZ = player.z;
+
+    updateInteractions();
 
     let bestIdx = -1;
     let bestDist = 4.0;
@@ -99,19 +141,40 @@ function animate(now) {
 
   // ---------- РЕЖИМ: ЗА РУЛЕМ ----------
   else if (player.mode === 'car' && player.carIdx >= 0) {
+    updateInteractions();
     const car = cars[player.carIdx];
     const accel = car.isSUV ? 13.5 : 15.0;
     const maxSpeed = car.isSUV ? 26 : 29;
 
-    if (input.gas) car.speed += accel * dt;
-    else if (input.brake) car.speed -= accel * 1.45 * dt;
-    else car.speed *= Math.max(0, 1 - 1.15 * dt);
+    // Если в баке 0 — газ блокируется и машина плавно катится до полной остановки
+    if (player.fuel <= 0) {
+      input.gas = false;
+      if (input.brake) {
+        car.speed *= Math.max(0, 1 - 4.2 * dt);
+        if (Math.abs(car.speed) < 0.05) car.speed = 0;
+      } else {
+        car.speed *= Math.max(0, 1 - 1.15 * dt);
+        if (Math.abs(car.speed) < 0.03) car.speed = 0;
+      }
+    } else {
+      if (input.gas) car.speed += accel * dt;
+      else if (input.brake) car.speed -= accel * 1.45 * dt;
+      else car.speed *= Math.max(0, 1 - 1.15 * dt);
+    }
 
     car.speed = Math.max(-8.5, Math.min(maxSpeed, car.speed));
     car.braking = input.brake;
 
-    const targetSteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
-    car.steerAngle += (targetSteer - car.steerAngle) * (1 - Math.exp(-8.5 * dt));
+    const keySteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+    let targetSteer = 0;
+    if (keySteer !== 0) {
+      targetSteer = keySteer;
+    } else if (input.joySteerX !== 0) {
+      const ax = Math.abs(input.joySteerX);
+      targetSteer = -Math.sign(input.joySteerX) * Math.pow(ax, 1.15);
+    }
+
+    car.steerAngle += (targetSteer - car.steerAngle) * (1 - Math.exp(-11.0 * dt));
 
     car.angVel = 0;
     if (Math.abs(car.speed) > 0.2) {
@@ -182,14 +245,29 @@ function animate(now) {
     speedLabel = Math.round(Math.abs(car.speed) * 3.6) + ' КМ/Ч';
   }
 
-  // Прогресс вдоль сплайновой трассы
+  // Прогресс вдоль сплайновой трассы и расход топлива до 0.90 км (за 100 м до АЗС)
   const nearRoad = findNearestRoadSample(focusX, focusZ, player.lastRoadIdx);
   player.lastRoadIdx = nearRoad.i;
   updateHUD(speedLabel, nearRoad.s / 1000);
 
+  if (player.mode === 'car' && !player.storyFlags.carRefueled) {
+    if (!player.storyFlags.fuelOutTriggered && nearRoad.s < GAME_CONSTANTS.FUEL_OUT_DIST) {
+      const remainingRatio = Math.max(0, 1 - nearRoad.s / GAME_CONSTANTS.FUEL_OUT_DIST);
+      player.fuel = Math.max(1, Math.ceil(28 * remainingRatio));
+      updateFuelHUD();
+    } else if (!player.storyFlags.fuelOutTriggered && nearRoad.s >= GAME_CONSTANTS.FUEL_OUT_DIST) {
+      player.storyFlags.fuelOutTriggered = true;
+      player.fuel = 0;
+      input.gas = false;
+      updateFuelHUD();
+      feedbackFuelEmpty();
+      showStorySubtitle('Бензин кончился... До АЗС около 100 метров, придется идти пешком.', 6000);
+    }
+  }
+
   if (!player.visitedGasStation && Math.hypot(focusX - (gasSample.x + 12), focusZ - gasSample.z) < 28) {
     player.visitedGasStation = true;
-    showHint('АЗС-98 (1.0 КМ) • МАГАЗИН ЗАКРЫТ', 3500);
+    showHint('АЗС-98 (1.0 КМ)', 3000);
   }
 
   // Зацикливание трассы
