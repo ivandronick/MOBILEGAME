@@ -1,11 +1,12 @@
 // ==========================================
-// УПРАВЛЕНИЕ: ДЖОЙСТИКИ С ПЛАВАЮЩИМ ЦЕНТРОМ, ПЕДАЛИ, ОБЗОР, ПОСАДКА/ВЫХОД
+// УПРАВЛЕНИЕ: ДЖОЙСТИКИ С ПЛАВАЮЩИМ ЦЕНТРОМ, ПЕДАЛИ, ОБЗОР, ВЗАИМОДЕЙСТВИЕ
 // ==========================================
 import { player, camState, input, cars, netState, uiState } from './state.js';
 import { scene, camera, renderer } from './engine.js';
 import { fpInterior, updateCarLightsVisual, resolvePlayerCollisions } from './vehicles.js';
 import { uiRefs, showHint, setControlsMode } from './ui.js';
 import { sendMyState, sendCarPark } from './network.js';
+import { triggerCurrentInteraction } from './interactions.js';
 import {
   unlockFeedback,
   feedbackJoystickEngage,
@@ -140,14 +141,12 @@ function createDynamicJoystick(zoneId, knobId, opts) {
     const normX = applyDeadzone(dx / maxRadius);
     const normY = lockY ? 0 : applyDeadzone(dy / maxRadius);
 
-    // Виброотклик и микро-щелчок при выходе стика из мёртвой зоны
     const isEngaged = Math.hypot(normX, normY) > 0;
     if (isEngaged && !wasEngaged) {
       feedbackJoystickEngage();
     }
     wasEngaged = isEngaged;
 
-    // Для рулевого стика: лёгкий тактильный ориентир при перекладке руля через центр
     if (centerDetent && normX !== 0) {
       const sign = Math.sign(normX);
       if (lastSteerSign !== 0 && sign !== lastSteerSign) {
@@ -176,8 +175,6 @@ function createDynamicJoystick(zoneId, knobId, opts) {
     const restX = rect.left + rect.width * 0.5;
     const restY = rect.top + rect.height * 0.5;
 
-    // Плавающий центр: базовое кольцо смещается точно под палец,
-    // но не уходит за края экрана
     const edgeMargin = 60;
     originX = Math.max(edgeMargin, Math.min(window.innerWidth * 0.48, clientX));
     originY = Math.max(window.innerHeight * 0.42, Math.min(window.innerHeight - edgeMargin, clientY));
@@ -228,7 +225,6 @@ function createDynamicJoystick(zoneId, knobId, opts) {
   zone.addEventListener('touchend', onTouchEnd, { passive: false });
   zone.addEventListener('touchcancel', onTouchEnd, { passive: false });
 
-  // Поддержка мыши для проверки на ПК
   zone.addEventListener('mousedown', (e) => {
     e.preventDefault();
     mouseDown = true;
@@ -275,11 +271,9 @@ function bindHoldBtn(id, key) {
 }
 
 export function initControls() {
-  // Глобальная разблокировка звука/вибрации при первом касании (например, в лобби)
   window.addEventListener('touchstart', unlockFeedback, { passive: true, once: true });
   window.addEventListener('mousedown', unlockFeedback, { passive: true, once: true });
 
-  // 1) Джойстик ходьбы с плавающим центром (360°)
   walkJoystick = createDynamicJoystick('joy-walk', 'joy-walk-knob', {
     maxRadius: 36,
     deadzone: 0.14,
@@ -291,7 +285,6 @@ export function initControls() {
     }
   });
 
-  // 2) Рулевой джойстик в машине с плавающим центром и тактильным центром
   carJoystick = createDynamicJoystick('joy-car', 'joy-car-knob', {
     maxRadius: 36,
     deadzone: 0.08,
@@ -302,9 +295,19 @@ export function initControls() {
     }
   });
 
-  // 3) Педали газа и тормоза
   bindHoldBtn('btn-gas', 'gas');
   bindHoldBtn('btn-brake', 'brake');
+
+  // Кнопка контекстного взаимодействия (ключи на столе, дверь дома и т.д.)
+  function handleInteractPress(e) {
+    if (e) e.preventDefault();
+    unlockFeedback();
+    triggerCurrentInteraction();
+  }
+  if (uiRefs.btnInteractEl) {
+    uiRefs.btnInteractEl.addEventListener('touchstart', handleInteractPress, { passive: false });
+    uiRefs.btnInteractEl.addEventListener('click', handleInteractPress);
+  }
 
   function handleEnterPress(e) {
     if (e) e.preventDefault();
@@ -322,16 +325,19 @@ export function initControls() {
   uiRefs.btnExitEl.addEventListener('touchstart', handleExitPress, { passive: false });
   uiRefs.btnExitEl.addEventListener('click', handleExitPress);
 
-  // Клавиатура для теста на ПК
   window.addEventListener('keydown', (e) => {
     unlockFeedback();
+    if (player.mode === 'intro') return;
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') { input.left = true; input.wLeft = true; }
     if (e.code === 'ArrowRight' || e.code === 'KeyD') { input.right = true; input.wRight = true; }
     if (e.code === 'ArrowUp' || e.code === 'KeyW') { input.gas = true; input.wFwd = true; }
     if (e.code === 'ArrowDown' || e.code === 'KeyS') { input.brake = true; input.wBack = true; }
     if (e.code === 'KeyE' || e.code === 'KeyF') {
-      if (player.mode === 'walk') handleEnterPress();
-      else exitCar();
+      if (player.mode === 'walk') {
+        if (!triggerCurrentInteraction()) handleEnterPress();
+      } else if (player.mode === 'car') {
+        exitCar();
+      }
     }
   });
 
@@ -342,13 +348,12 @@ export function initControls() {
     if (e.code === 'ArrowDown' || e.code === 'KeyS') { input.brake = false; input.wBack = false; }
   });
 
-  // Свободный обзор свайпом (изолирован от пальца на джойстике)
   let lastLookX = 0;
   let lastLookY = 0;
 
   renderer.domElement.addEventListener('touchstart', (e) => {
     unlockFeedback();
-    if (input.lookTouchId !== null) return;
+    if (input.lookTouchId !== null || player.mode === 'intro') return;
     const walkTid = walkJoystick ? walkJoystick.getTouchId() : null;
     const carTid = carJoystick ? carJoystick.getTouchId() : null;
 
@@ -364,7 +369,7 @@ export function initControls() {
   }, { passive: true });
 
   renderer.domElement.addEventListener('touchmove', (e) => {
-    if (input.lookTouchId === null) return;
+    if (input.lookTouchId === null || player.mode === 'intro') return;
     for (let i = 0; i < e.changedTouches.length; i++) {
       const t = e.changedTouches[i];
       if (t.identifier === input.lookTouchId) {
