@@ -21,6 +21,7 @@ const LOCK_TOLERANCE = 0.55;
 const screenEl = document.getElementById('radio-intro-screen');
 const unitEl = document.getElementById('radio-unit');
 const lampEl = document.getElementById('radio-lamp');
+const targetMarkEl = document.getElementById('radio-target-mark');
 const needleEl = document.getElementById('radio-needle');
 const readoutEl = document.getElementById('radio-freq-readout');
 const knobEl = document.getElementById('radio-knob');
@@ -31,7 +32,7 @@ const skipBtnEl = document.getElementById('btn-skip-intro');
 const blinkOverlayEl = document.getElementById('blink-overlay');
 
 let currentFreq = 91.4;
-let knobAngle = -105; // градусы
+let knobAngle = -105;
 let isLocked = false;
 let isFinished = false;
 let isDragging = false;
@@ -67,6 +68,15 @@ function updateDialVisuals() {
   const dist = Math.abs(currentFreq - TARGET_FREQ);
   const proximity = Math.max(0, 1 - dist / 4.2);
 
+  // Подкрашиваем нужную частоту на шкале ТОЛЬКО при сильном приближении к ней
+  if (targetMarkEl) {
+    if (isLocked || dist <= 1.05) {
+      targetMarkEl.classList.add('hot');
+    } else {
+      targetMarkEl.classList.remove('hot');
+    }
+  }
+
   if (!isLocked) {
     updateRadioStatic(proximity, false);
     if (dist <= LOCK_TOLERANCE * 1.6) {
@@ -94,7 +104,6 @@ function setFrequency(newFreq) {
 
   updateDialVisuals();
 
-  // Проверка попадания в нужную частоту (104.8 МГц)
   if (Math.abs(currentFreq - TARGET_FREQ) <= LOCK_TOLERANCE) {
     if (!lockHoldTimer) {
       lockHoldTimer = setTimeout(() => {
@@ -138,7 +147,6 @@ function triggerSignalBroadcast() {
   updateDialVisuals();
   updateRadioStatic(1, true);
 
-  // Лампочка загорается красным!
   lampEl.classList.remove('near');
   lampEl.classList.add('locked');
   promptEl.classList.remove('visible');
@@ -147,7 +155,6 @@ function triggerSignalBroadcast() {
 
   addTimer(() => {
     typeRadioMessage(msgPart1, 46, () => {
-      // Напряжённая пауза перед криком
       addTimer(() => {
         if (isFinished) return;
         lampEl.classList.add('scream');
@@ -155,7 +162,6 @@ function triggerSignalBroadcast() {
         voiceBoxEl.textContent =
           '«Они идут. Людей почти не осталось, я один на радио вышке, здесь есть убежище. Важно, код: 18…. ААА!!»';
 
-        // Вещание обрывается в темноту
         addTimer(() => {
           if (isFinished) return;
           stopRadioStatic();
@@ -176,7 +182,6 @@ function playSingleBlink() {
   if (player.storyFlags.blinkPlayed || !blinkOverlayEl) return;
   player.storyFlags.blinkPlayed = true;
   blinkOverlayEl.style.display = 'block';
-  // Принудительный reflow, чтобы анимация стартовала чисто
   void blinkOverlayEl.offsetWidth;
   blinkOverlayEl.classList.add('play');
 
@@ -192,7 +197,6 @@ export function wakeUpInCabin() {
   clearAllTimers();
   stopRadioStatic();
 
-  // Ставим игрока внутри дома лицом к столу с ключами
   player.x = -4.35;
   player.z = 8.55;
   player.yaw = 1.15;
@@ -203,10 +207,8 @@ export function wakeUpInCabin() {
   screenEl.style.display = 'none';
   setControlsMode('walk');
 
-  // Однократная анимация моргания
   playSingleBlink();
 
-  // Слова героя снизу после открытия глаз
   setTimeout(() => {
     showStorySubtitle(
       'Черт, нужно выбираться отсюда, вышка в 5 км отсюда. На АЗС есть топливо, иначе я не доеду.',
@@ -232,12 +234,12 @@ export function startRadioIntro() {
   screenEl.style.display = 'flex';
   unitEl.classList.remove('emerged', 'power-off');
   lampEl.classList.remove('near', 'locked', 'scream');
+  if (targetMarkEl) targetMarkEl.classList.remove('hot');
   promptEl.classList.remove('visible');
   voiceBoxEl.style.display = 'none';
   skipBtnEl.classList.remove('visible');
   updateDialVisuals();
 
-  // Плавное появление старого радио из темноты
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
       unitEl.classList.add('emerged');
@@ -253,7 +255,6 @@ export function startRadioIntro() {
   }, 2800);
 }
 
-// Обработчики вращения ручки частоты (работают и по кругу, и свайпом влево/вправо/вверх/вниз)
 function onKnobStart(clientX, clientY) {
   if (isLocked || isFinished) return;
   unlockFeedback();
@@ -270,14 +271,12 @@ function onKnobMove(clientX, clientY) {
   lastDragX = clientX;
   lastDragY = clientY;
 
-  // Учитываем и горизонтальное/вертикальное движение, и вращение вокруг центра ручки
   const rect = knobEl.getBoundingClientRect();
   const cx = rect.left + rect.width * 0.5;
   const cy = rect.top + rect.height * 0.5;
   const rx = clientX - cx;
   const ry = clientY - cy;
 
-  // Векторное произведение для интуитивного кручения пальцем по часовой / против часовой
   const cross = rx * dy - ry * dx;
   const rotaryStep = cross * 0.0014;
   const linearStep = (dx - dy) * 0.055;
