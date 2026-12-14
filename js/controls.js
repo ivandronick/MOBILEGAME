@@ -1,5 +1,5 @@
 // ==========================================
-// УПРАВЛЕНИЕ: ДЖОЙСТИКИ С ПЛАВАЮЩИМ ЦЕНТРОМ, ПЕДАЛИ (С БЛОКИРОВКОЙ ГАЗА БЕЗ ТОПЛИВА), ОБЗОР, ВЗАИМОДЕЙСТВИЕ
+// УПРАВЛЕНИЕ: ДЖОЙСТИКИ С ПЛАВАЮЩИМ ЦЕНТРОМ, ПЕДАЛИ, СВОБОДНЫЙ ОБЗОР, ВЗАИМОДЕЙСТВИЕ
 // ==========================================
 import { player, camState, input, cars, netState, uiState } from './state.js';
 import { scene, camera, renderer } from './engine.js';
@@ -28,6 +28,7 @@ function resetAllInputs() {
   input.joyWalkX = 0;
   input.joyWalkY = 0;
   input.joySteerX = 0;
+  input.lookTouchId = null;
   if (walkJoystick) walkJoystick.reset();
   if (carJoystick) carJoystick.reset();
 }
@@ -252,7 +253,6 @@ function bindHoldBtn(id, key) {
     e.preventDefault();
     e.stopPropagation();
     unlockFeedback();
-    // Если кончился бензин — кнопку газа зажать нельзя
     if (key === 'gas' && player.fuel <= 0) {
       input.gas = false;
       el.classList.remove('active');
@@ -356,8 +356,13 @@ export function initControls() {
     if (e.code === 'ArrowDown' || e.code === 'KeyS') { input.brake = false; input.wBack = false; }
   });
 
+  // ==========================================
+  // СВОБОДНЫЙ ОБЗОР ВО ВРЕМЯ ХОДЬБЫ (БЕЗ ОГРАНИЧЕНИЙ ПО УГЛАМ И БЕЗ КОНФЛИКТА С ДЖОЙСТИКОМ)
+  // ==========================================
+  const MAX_WALK_PITCH = Math.PI * 0.49; // ~±88° вверх/вниз без переворота камеры
   let lastLookX = 0;
   let lastLookY = 0;
+  let mouseLooking = false;
 
   renderer.domElement.addEventListener('touchstart', (e) => {
     unlockFeedback();
@@ -376,27 +381,29 @@ export function initControls() {
     }
   }, { passive: true });
 
-  renderer.domElement.addEventListener('touchmove', (e) => {
+  window.addEventListener('touchmove', (e) => {
     if (input.lookTouchId === null || player.mode === 'intro') return;
     for (let i = 0; i < e.changedTouches.length; i++) {
       const t = e.changedTouches[i];
       if (t.identifier === input.lookTouchId) {
+        e.preventDefault();
         const dx = t.clientX - lastLookX;
         const dy = t.clientY - lastLookY;
         lastLookX = t.clientX;
         lastLookY = t.clientY;
         if (player.mode === 'walk') {
-          player.yaw -= dx * 0.0055;
-          player.pitch = Math.max(-0.55, Math.min(0.55, player.pitch - dy * 0.004));
+          player.yaw -= dx * 0.006;
+          player.pitch = Math.max(-MAX_WALK_PITCH, Math.min(MAX_WALK_PITCH, player.pitch - dy * 0.005));
         } else if (player.mode === 'car') {
           camState.lookYaw = Math.max(-0.95, Math.min(0.95, camState.lookYaw - dx * 0.0045));
         }
         break;
       }
     }
-  }, { passive: true });
+  }, { passive: false });
 
   function endLookTouch(e) {
+    if (input.lookTouchId === null) return;
     for (let i = 0; i < e.changedTouches.length; i++) {
       if (e.changedTouches[i].identifier === input.lookTouchId) {
         input.lookTouchId = null;
@@ -404,6 +411,33 @@ export function initControls() {
       }
     }
   }
-  renderer.domElement.addEventListener('touchend', endLookTouch, { passive: true });
-  renderer.domElement.addEventListener('touchcancel', endLookTouch, { passive: true });
+  window.addEventListener('touchend', endLookTouch, { passive: true });
+  window.addEventListener('touchcancel', endLookTouch, { passive: true });
+
+  // Свободный обзор мышью при тесте на ПК
+  renderer.domElement.addEventListener('mousedown', (e) => {
+    if (player.mode === 'intro' || e.button !== 0) return;
+    unlockFeedback();
+    mouseLooking = true;
+    lastLookX = e.clientX;
+    lastLookY = e.clientY;
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!mouseLooking || player.mode === 'intro') return;
+    const dx = e.clientX - lastLookX;
+    const dy = e.clientY - lastLookY;
+    lastLookX = e.clientX;
+    lastLookY = e.clientY;
+    if (player.mode === 'walk') {
+      player.yaw -= dx * 0.0055;
+      player.pitch = Math.max(-MAX_WALK_PITCH, Math.min(MAX_WALK_PITCH, player.pitch - dy * 0.0045));
+    } else if (player.mode === 'car') {
+      camState.lookYaw = Math.max(-0.95, Math.min(0.95, camState.lookYaw - dx * 0.0045));
+    }
+  });
+
+  window.addEventListener('mouseup', () => {
+    mouseLooking = false;
+  });
 }
