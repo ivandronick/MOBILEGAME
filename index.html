@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>WINTER DRIVE 98</title>
-  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/style.css?v=4" />
 </head>
 <body>
 
@@ -101,12 +101,12 @@
         <option value="wss://broker.emqx.io:8084/mqtt">СЕРВЕР 2 (EMQX — запасной)</option>
         <option value="wss://test.mosquitto.org:8081">СЕРВЕР 3 (Mosquitto — резерв)</option>
       </select>
-      <button class="btn" id="btn-host">Создать комнату</button>
+      <button class="btn" id="btn-host" type="button" style="touch-action:manipulation;">Создать комнату</button>
       <div class="row">
         <input id="room-input" type="tel" maxlength="4" placeholder="КОД" />
-        <button class="btn" id="btn-join" style="flex: 1;">Войти</button>
+        <button class="btn" id="btn-join" type="button" style="flex: 1; touch-action:manipulation;">Войти</button>
       </div>
-      <button class="btn secondary" id="btn-solo">Тест одному</button>
+      <button class="btn secondary" id="btn-solo" type="button" style="touch-action:manipulation;">Тест одному</button>
       <div id="lobby-status">Оба игрока должны выбрать один сервер</div>
     </div>
   </div>
@@ -143,11 +143,22 @@
     </div>
   </div>
 
+  <!-- Диагностика ошибок загрузки модулей на телефоне -->
+  <script>
+    window.addEventListener('error', function (e) {
+      var st = document.getElementById('lobby-status');
+      if (st) {
+        st.style.color = '#ff6b6b';
+        st.textContent = 'Ошибка скрипта: ' + (e.message || 'проверь файлы в папке js/');
+      }
+    });
+  </script>
+
   <!-- Библиотеки Three.js и MQTT.js -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/5.17.0/mqtt.min.js"></script>
 
   <!-- Точка входа игры -->
-  <script type="module" src="js/main.js"></script>
+  <script type="module" src="js/main.js?v=4"></script>
 </body>
 </html>
