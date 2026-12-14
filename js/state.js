@@ -9,6 +9,7 @@ export const GAME_CONSTANTS = {
   ROAD_STEP: 2.5,
   ROAD_CELL: 24,
   GAS_STATION_DIST: 1000, // Ровно 1.00 км от старта
+  FUEL_OUT_DIST: 900,     // За 100 м до АЗС кончается бензин
   TOPIC_BASE: 'ivandronick/winterdrive98/v5/',
   FALLEN_TREE_SPECS: [
     { dist: 485, side: 1 },  // 1-е дерево падает справа -> объезд слева
@@ -39,14 +40,19 @@ export const player = {
   lastRoadIdx: 0,
   visitedGasStation: false,
   inventory: [],
-  fuel: 100,
+  fuel: 28,
   storyFlags: {
     introDone: false,
     blinkPlayed: false,
     hasGasKeys: false,
     cabinDoorOpen: false,
+    fuelOutTriggered: false,
+    stationDoorUnlocked: false,
+    stationDoorOpen: false,
+    hasCanister: false,
     stationPowerOn: false,
-    canisterFilled: false
+    canisterFilled: false,
+    carRefueled: false
   }
 };
 
