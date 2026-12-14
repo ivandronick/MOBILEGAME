@@ -30,7 +30,7 @@ import { initControls } from './controls.js';
 import { updateInteractions } from './interactions.js';
 import { feedbackFuelEmpty } from './feedback.js';
 
-// Инициализация мира
+// Инициализация мира и сети
 initWorldLocations();
 initEnvironment();
 initVehicles();
@@ -47,7 +47,7 @@ function animate(now) {
   lastTime = now;
   totalTime += dt;
 
-  // Плавная анимация дверей дома и АЗС, рычага щитка и поблёскивания ключей/канистры
+  // Плавная анимация дверей дома и АЗС, рычага щитка и поблёскивания ключей
   if (worldLocations.cabinDoorPivot) {
     const targetDoorRot = player.storyFlags.cabinDoorOpen ? -1.48 : 0;
     worldLocations.cabinDoorPivot.rotation.y +=
@@ -146,7 +146,6 @@ function animate(now) {
     const accel = car.isSUV ? 13.5 : 15.0;
     const maxSpeed = car.isSUV ? 26 : 29;
 
-    // Если в баке 0 — газ блокируется и машина плавно катится до полной остановки
     if (player.fuel <= 0) {
       input.gas = false;
       if (input.brake) {
