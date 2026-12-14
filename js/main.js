@@ -4,7 +4,7 @@
 import { player, camState, input, cars, netState } from './state.js';
 import { scene, camera, renderer, moonDisc, updateEnvLightPool } from './engine.js';
 import { roadSamples, gasSample, findNearestRoadSample } from './road.js';
-import { initWorldLocations } from './world-locations.js';
+import { initWorldLocations, worldLocations } from './world-locations.js';
 import { initEnvironment, updateWeather } from './world-environment.js';
 import {
   initVehicles,
@@ -25,6 +25,7 @@ import {
 } from './ui.js';
 import { sendMyState, initNetwork } from './network.js';
 import { initControls } from './controls.js';
+import { updateInteractions } from './interactions.js';
 
 // Инициализация мира
 initWorldLocations();
@@ -43,14 +44,31 @@ function animate(now) {
   lastTime = now;
   totalTime += dt;
 
+  // Плавная анимация открытия/закрытия двери дома и лёгкое поблёскивание ключей на столе
+  if (worldLocations.cabinDoorPivot) {
+    const targetDoorRot = player.storyFlags.cabinDoorOpen ? -1.48 : 0;
+    worldLocations.cabinDoorPivot.rotation.y +=
+      (targetDoorRot - worldLocations.cabinDoorPivot.rotation.y) * (1 - Math.exp(-10 * dt));
+  }
+  if (worldLocations.gasKeysMesh && worldLocations.gasKeysMesh.visible) {
+    worldLocations.gasKeysMesh.position.y = 0.84 + Math.sin(totalTime * 3.5) * 0.006;
+  }
+
   let focusX = player.x;
   let focusZ = player.z;
   let focusSpeed = 0;
   let looped = false;
   let speedLabel = 'ПЕШКОМ';
 
+  // ---------- РЕЖИМ: ВСТУПЛЕНИЕ С РАДИО ----------
+  if (player.mode === 'intro') {
+    camera.position.set(player.x, 1.66, player.z);
+    camera.rotation.set(player.pitch, player.yaw, 0);
+    updateInteractions();
+  }
+
   // ---------- РЕЖИМ: ПЕШКОМ (АНАЛОГОВЫЙ ДЖОЙСТИК) ----------
-  if (player.mode === 'walk') {
+  else if (player.mode === 'walk') {
     const keyF = (input.wFwd ? 1 : 0) - (input.wBack ? 1 : 0);
     const keyS = (input.wRight ? 1 : 0) - (input.wLeft ? 1 : 0);
 
@@ -93,6 +111,10 @@ function animate(now) {
     focusX = player.x;
     focusZ = player.z;
 
+    // Проверка интерактивных объектов (ключи на столе, дверь дома)
+    updateInteractions();
+
+    // Проверка ближайшей машины (только если дверь открыта / игрок снаружи дома)
     let bestIdx = -1;
     let bestDist = 4.0;
     for (let i = 0; i < cars.length; i++) {
@@ -108,6 +130,7 @@ function animate(now) {
 
   // ---------- РЕЖИМ: ЗА РУЛЕМ (АНАЛОГОВОЕ РУЛЕНИЕ) ----------
   else if (player.mode === 'car' && player.carIdx >= 0) {
+    updateInteractions();
     const car = cars[player.carIdx];
     const accel = car.isSUV ? 13.5 : 15.0;
     const maxSpeed = car.isSUV ? 26 : 29;
@@ -119,7 +142,6 @@ function animate(now) {
     car.speed = Math.max(-8.5, Math.min(maxSpeed, car.speed));
     car.braking = input.brake;
 
-    // Плавная нелинейная кривая для точного удержания на прямых и крутых шпильках
     const keySteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
     let targetSteer = 0;
     if (keySteer !== 0) {
