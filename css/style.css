@@ -184,6 +184,93 @@ select {
   margin-top: 4px;
 }
 
+/* Виртуальный джойстик (ходьба и руление) */
+.joystick-zone {
+  width: 126px;
+  height: 126px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.joystick-base {
+  position: relative;
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  background: rgba(12, 22, 40, 0.58);
+  border: 2px solid rgba(158, 197, 255, 0.55);
+  box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.7);
+}
+
+.joystick-base::before,
+.joystick-base::after {
+  content: '';
+  position: absolute;
+  background: rgba(158, 197, 255, 0.16);
+  pointer-events: none;
+}
+
+.joystick-base::before {
+  left: 50%;
+  top: 12px;
+  bottom: 12px;
+  width: 1px;
+  transform: translateX(-50%);
+}
+
+.joystick-base::after {
+  top: 50%;
+  left: 12px;
+  right: 12px;
+  height: 1px;
+  transform: translateY(-50%);
+}
+
+.joystick-knob {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 46px;
+  height: 46px;
+  margin-left: -23px;
+  margin-top: -23px;
+  border-radius: 50%;
+  background: rgba(38, 72, 122, 0.85);
+  border: 2px solid #8ab8ff;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.65);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.joystick-zone.active .joystick-base {
+  border-color: rgba(190, 220, 255, 0.85);
+}
+
+.joystick-zone.active .joystick-knob {
+  background: rgba(90, 145, 230, 0.92);
+  border-color: #ffffff;
+}
+
+.joy-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 10px;
+  color: rgba(158, 197, 255, 0.45);
+  pointer-events: none;
+}
+
+.joy-arrow.left {
+  left: 8px;
+}
+
+.joy-arrow.right {
+  right: 8px;
+}
+
 /* Управление в МАШИНЕ */
 #controls-car {
   position: fixed;
@@ -274,25 +361,6 @@ select {
   pointer-events: none;
   z-index: 20;
 }
-
-.dpad {
-  display: grid;
-  grid-template-columns: 56px 56px 56px;
-  grid-template-rows: 56px 56px;
-  gap: 6px;
-  pointer-events: auto;
-}
-
-.dpad .ctrl-btn {
-  width: 56px;
-  height: 56px;
-  font-size: 20px;
-}
-
-#btn-walk-fwd { grid-column: 2; grid-row: 1; }
-#btn-walk-left { grid-column: 1; grid-row: 2; }
-#btn-walk-back { grid-column: 2; grid-row: 2; }
-#btn-walk-right { grid-column: 3; grid-row: 2; }
 
 #walk-right-col {
   display: flex;
