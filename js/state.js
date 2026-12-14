@@ -45,6 +45,7 @@ export const player = {
     introDone: false,
     blinkPlayed: false,
     hasGasKeys: false,
+    gasKeysOwner: null, // ID игрока, забравшего ключи (строго один владелец на комнату)
     cabinDoorOpen: false,
     fuelOutTriggered: false,
     stationDoorUnlocked: false,
