@@ -10,7 +10,12 @@ export const GAME_CONSTANTS = {
   ROAD_CELL: 24,
   GAS_STATION_DIST: 1000, // Ровно 1.00 км от старта
   FUEL_OUT_DIST: 900,     // За 100 м до АЗС кончается бензин
-  TOPIC_BASE: 'ivandronick/winterdrive98/v5/',
+  TOPIC_BASE: 'ivandronick/winterdrive98/v6/',
+  CABIN_POS: { x: -44.0, z: 14.0 },
+  PLAYER_SPAWN_OFFSETS: {
+    host:   { x: 0.85, z: -0.65 },
+    client: { x: 1.65, z: -0.65 }
+  },
   FALLEN_TREE_SPECS: [
     { dist: 485, side: 1 },  // 1-е дерево падает справа -> объезд слева
     { dist: 1515, side: -1 } // 2-е дерево падает слева -> объезд справа
@@ -20,19 +25,23 @@ export const GAME_CONSTANTS = {
     1060, 1190, 1340, 1445, 1610, 1760, 1920, 2080, 2210
   ],
   JACKET_COLORS: [0x3b6e8c, 0xa84339, 0x4b7a4f, 0x8f6b32],
+  // Одна общая машина на придорожном кармане у выхода лесной тропы
   CAR_CONFIGS: [
-    { name: 'ВИШНЕВАЯ 2107', color: 0x6e1b22, x: -2.8, z: -4.5, isSUV: false },
-    { name: 'СИНЯЯ ВОЛГА',   color: 0x224675, x:  2.8, z: -8.5, isSUV: false },
-    { name: 'ЗЕЛЕНАЯ НИВА',  color: 0x2f5940, x: -2.8, z: -13.5, isSUV: true }
+    { name: 'ВИШНЕВАЯ 2107', color: 0x6e1b22, x: -7.8, z: -6.0, rotY: -0.22, isSUV: false }
   ]
 };
+
+const DEFAULT_SPAWN_X = GAME_CONSTANTS.CABIN_POS.x + GAME_CONSTANTS.PLAYER_SPAWN_OFFSETS.host.x;
+const DEFAULT_SPAWN_Z = GAME_CONSTANTS.CABIN_POS.z + GAME_CONSTANTS.PLAYER_SPAWN_OFFSETS.host.z;
 
 // Состояние локального игрока
 export const player = {
   mode: 'walk', // 'intro' | 'walk' | 'car'
   carIdx: -1,
-  x: -4.35,
-  z: 8.55,
+  x: DEFAULT_SPAWN_X,
+  z: DEFAULT_SPAWN_Z,
+  spawnX: DEFAULT_SPAWN_X,
+  spawnZ: DEFAULT_SPAWN_Z,
   yaw: 1.15,
   pitch: -0.04,
   walkSpeed: 0,
