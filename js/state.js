@@ -9,6 +9,7 @@ export const GAME_CONSTANTS = {
   ROAD_STEP: 2.5,
   ROAD_CELL: 24,
   GAS_STATION_DIST: 1000, // Ровно 1.00 км от старта
+  FUEL_OUT_DIST: 900,     // За 100 м до АЗС кончается бензин
   TOPIC_BASE: 'ivandronick/winterdrive98/v5/',
   FALLEN_TREE_SPECS: [
     { dist: 485, side: 1 },  // 1-е дерево падает справа -> объезд слева
@@ -26,26 +27,32 @@ export const GAME_CONSTANTS = {
   ]
 };
 
-// Состояние локального игрока (готово для инвентаря, топлива и сюжета)
+// Состояние локального игрока
 export const player = {
-  mode: 'walk', // 'walk' | 'car' | 'cutscene'
+  mode: 'walk', // 'intro' | 'walk' | 'car'
   carIdx: -1,
-  x: 1.4,
-  z: 15.2,
-  yaw: 0.12,
-  pitch: -0.02,
+  x: -4.35,
+  z: 8.55,
+  yaw: 1.15,
+  pitch: -0.04,
   walkSpeed: 0,
   walkPhase: 0,
   lastRoadIdx: 0,
   visitedGasStation: false,
-  // Задел под сюжет, предметы и топливо
   inventory: [],
-  fuel: 100,
+  fuel: 28,
   storyFlags: {
     introDone: false,
+    blinkPlayed: false,
     hasGasKeys: false,
+    cabinDoorOpen: false,
+    fuelOutTriggered: false,
+    stationDoorUnlocked: false,
+    stationDoorOpen: false,
+    hasCanister: false,
     stationPowerOn: false,
-    canisterFilled: false
+    canisterFilled: false,
+    carRefueled: false
   }
 };
 
@@ -61,7 +68,7 @@ export const camState = {
   prevSpeed: 0
 };
 
-// Состояние ввода (изолировано для легкой замены крестовины на джойстик)
+// Состояние ввода
 export const input = {
   left: false,
   right: false,
@@ -71,7 +78,6 @@ export const input = {
   wBack: false,
   wLeft: false,
   wRight: false,
-  // Аналоговые оси (0..1 / -1..1) для будущего виртуального джойстика
   joyWalkX: 0,
   joyWalkY: 0,
   joySteerX: 0,
@@ -98,5 +104,6 @@ export const netState = {
 
 // Вспомогательное состояние интерфейса
 export const uiState = {
-  nearestFreeCarIdx: -1
+  nearestFreeCarIdx: -1,
+  activeInteractable: null
 };
