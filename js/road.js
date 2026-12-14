@@ -1,5 +1,5 @@
 // ==========================================
-// СПЛАЙНОВАЯ ТРАССА, ЛЕСНАЯ ТРОПА ОТ ДОМА, КАРМАН У ДОРОГИ, РАЗМЕТКА И ЗНАКИ
+// СПЛАЙНОВАЯ ТРАССА, ЛЕСНАЯ ТРОПА ОТ ДОМА, КАРМАН ДЛЯ МАШИНЫ, РАЗМЕТКА И ЗНАКИ
 // ==========================================
 import { GAME_CONSTANTS } from './state.js';
 import { scene, makeSignTexture } from './engine.js';
@@ -10,7 +10,9 @@ const {
   ROAD_CELL,
   GAS_STATION_DIST,
   FALLEN_TREE_SPECS,
-  CABIN_POS
+  CABIN_POS,
+  CABIN_PATH_WAYPOINTS,
+  CAR_CONFIGS
 } = GAME_CONSTANTS;
 
 const ROAD_WAYPOINTS = [
@@ -46,40 +48,33 @@ const ROAD_WAYPOINTS = [
   new THREE.Vector3(-140, 0,-1310)
 ];
 
-function sampleCurve(curve, stepMeters) {
-  const totalLen = curve.getLength();
-  const count = Math.max(8, Math.floor(totalLen / stepMeters));
-  const rawPts = curve.getSpacedPoints(count);
-  const samples = [];
-
-  for (let i = 0; i < rawPts.length; i++) {
-    const p = rawPts[i];
-    const pPrev = rawPts[Math.max(0, i - 1)];
-    const pNext = rawPts[Math.min(rawPts.length - 1, i + 1)];
-    const dx = pNext.x - pPrev.x;
-    const dz = pNext.z - pPrev.z;
-    const len = Math.hypot(dx, dz) || 1;
-    const tx = dx / len;
-    const tz = dz / len;
-    const rx = -tz;
-    const rz = tx;
-    const rotY = Math.atan2(-tx, -tz);
-    const s = (i / count) * totalLen;
-    samples.push({ i, x: p.x, z: p.z, tx, tz, rx, rz, rotY, s });
-  }
-  return { totalLen, samples };
-}
-
 const roadCurve = new THREE.CatmullRomCurve3(ROAD_WAYPOINTS, false, 'catmullrom', 0.45);
-const roadData = sampleCurve(roadCurve, ROAD_STEP);
-export const ROAD_TOTAL_LEN = roadData.totalLen;
-export const roadSamples = roadData.samples;
+export const ROAD_TOTAL_LEN = roadCurve.getLength();
+const roadSampleCount = Math.floor(ROAD_TOTAL_LEN / ROAD_STEP);
+const rawPts = roadCurve.getSpacedPoints(roadSampleCount);
 
+export const roadSamples = [];
 const roadGrid = new Map();
-for (let i = 0; i < roadSamples.length; i++) {
-  const sample = roadSamples[i];
-  const gx = Math.floor(sample.x / ROAD_CELL);
-  const gz = Math.floor(sample.z / ROAD_CELL);
+
+for (let i = 0; i < rawPts.length; i++) {
+  const p = rawPts[i];
+  const pPrev = rawPts[Math.max(0, i - 1)];
+  const pNext = rawPts[Math.min(rawPts.length - 1, i + 1)];
+  const dx = pNext.x - pPrev.x;
+  const dz = pNext.z - pPrev.z;
+  const len = Math.hypot(dx, dz) || 1;
+  const tx = dx / len;
+  const tz = dz / len;
+  const rx = -tz;
+  const rz = tx;
+  const rotY = Math.atan2(-tx, -tz);
+  const s = (i / roadSampleCount) * ROAD_TOTAL_LEN;
+
+  const sample = { i, x: p.x, z: p.z, tx, tz, rx, rz, rotY, s };
+  roadSamples.push(sample);
+
+  const gx = Math.floor(p.x / ROAD_CELL);
+  const gz = Math.floor(p.z / ROAD_CELL);
   const key = gx + ',' + gz;
   let list = roadGrid.get(key);
   if (!list) {
@@ -90,48 +85,50 @@ for (let i = 0; i < roadSamples.length; i++) {
 }
 
 // ==========================================
-// ИЗВИЛИСТАЯ ЛЕСНАЯ ТРОПА: КРЫЛЬЦО ДОМА -> КАРМАН С МАШИНОЙ У ДОРОГИ
+// СПЛАЙНОВАЯ ЛЕСНАЯ ТРОПА ОТ ДОМА К ДОРОГЕ И МАШИНЕ
 // ==========================================
-const TRAIL_WAYPOINTS = [
-  new THREE.Vector3(CABIN_POS.x + 3.9, 0, CABIN_POS.z + 0.3), // (-40.1, 14.3) у крыльца
-  new THREE.Vector3(CABIN_POS.x + 9.2, 0, CABIN_POS.z - 0.1), // (-34.8, 13.9) выход с поляны
-  new THREE.Vector3(-28.0, 0, 10.6),                          // первый поворот в хвойном лесу
-  new THREE.Vector3(-21.2, 0,  5.0),                          // середина тропы (у фонаря)
-  new THREE.Vector3(-14.6, 0, -0.4),                          // выход к придорожной опушке
-  new THREE.Vector3(-10.4, 0, -2.8),                          // вход на парковочный карман
-  new THREE.Vector3( -6.2, 0, -2.5)                           // стык с обочиной трассы
-];
+const cabinPathCurve = new THREE.CatmullRomCurve3(
+  CABIN_PATH_WAYPOINTS.map((p) => new THREE.Vector3(p.x, 0, p.z)),
+  false,
+  'catmullrom',
+  0.5
+);
+export const CABIN_PATH_LEN = cabinPathCurve.getLength();
+const cabinPathCount = Math.max(28, Math.floor(CABIN_PATH_LEN / 0.9));
+const rawPathPts = cabinPathCurve.getSpacedPoints(cabinPathCount);
 
-const trailCurve = new THREE.CatmullRomCurve3(TRAIL_WAYPOINTS, false, 'catmullrom', 0.5);
-const trailData = sampleCurve(trailCurve, 1.2);
-export const TRAIL_TOTAL_LEN = trailData.totalLen;
-export const trailSamples = trailData.samples;
-
-export function getTrailSampleAtRatio(ratio) {
-  const clamped = Math.max(0, Math.min(1, ratio));
-  const idx = Math.round(clamped * (trailSamples.length - 1));
-  return trailSamples[idx];
+export const cabinPathSamples = [];
+for (let i = 0; i < rawPathPts.length; i++) {
+  const p = rawPathPts[i];
+  const pPrev = rawPathPts[Math.max(0, i - 1)];
+  const pNext = rawPathPts[Math.min(rawPathPts.length - 1, i + 1)];
+  const dx = pNext.x - pPrev.x;
+  const dz = pNext.z - pPrev.z;
+  const len = Math.hypot(dx, dz) || 1;
+  const tx = dx / len;
+  const tz = dz / len;
+  const rx = -tz;
+  const rz = tx;
+  const rotY = Math.atan2(-tx, -tz);
+  const s = (i / cabinPathCount) * CABIN_PATH_LEN;
+  cabinPathSamples.push({ i, x: p.x, z: p.z, tx, tz, rx, rz, rotY, s });
 }
 
-export function minDistToTrail(x, z) {
+export function getCabinPathSampleAtDist(distMeters) {
+  const clamped = Math.max(0, Math.min(CABIN_PATH_LEN, distMeters));
+  const idx = Math.round((clamped / CABIN_PATH_LEN) * (cabinPathSamples.length - 1));
+  return cabinPathSamples[idx];
+}
+
+export function minDistToCabinPath(x, z) {
   let bestSq = Infinity;
-  for (let i = 0; i < trailSamples.length; i++) {
-    const dx = x - trailSamples[i].x;
-    const dz = z - trailSamples[i].z;
+  for (let i = 0; i < cabinPathSamples.length; i++) {
+    const dx = x - cabinPathSamples[i].x;
+    const dz = z - cabinPathSamples[i].z;
     const dSq = dx * dx + dz * dz;
     if (dSq < bestSq) bestSq = dSq;
   }
   return Math.sqrt(bestSq);
-}
-
-export function isInCabinClearing(x, z) {
-  const dx = (x - (CABIN_POS.x + 0.8)) / 9.2;
-  const dz = (z - (CABIN_POS.z + 0.2)) / 8.0;
-  return (dx * dx + dz * dz) < 1.0;
-}
-
-export function isInRoadTurnout(x, z) {
-  return x >= -13.6 && x <= -4.6 && z >= -14.2 && z <= 3.8;
 }
 
 export function getRoadSampleAtDist(distMeters) {
@@ -191,84 +188,23 @@ export function findNearestRoadSample(x, z, hintIdx = -1) {
 export const gasSample = getRoadSampleAtDist(GAS_STATION_DIST);
 export const gasStationCenter = { x: gasSample.x, z: gasSample.z, rotY: gasSample.rotY };
 
-// ==========================================
-// СНЕЖНАЯ ЗЕМЛЯ, ПОЛЯНА У ДОМА И КАРМАН У ДОРОГИ
-// ==========================================
+// Снежная земля
 const groundMat = new THREE.MeshLambertMaterial({ color: 0xb7cbe0, flatShading: true });
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(960, 2100), groundMat);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(920, 2100), groundMat);
 ground.rotation.x = -Math.PI / 2;
-ground.position.set(30, 0, -680);
+ground.position.set(50, 0, -680);
 scene.add(ground);
 
-// Утоптанная поляна вокруг лесного дома
-const cabinYardOuter = new THREE.Mesh(
-  new THREE.CircleGeometry(7.9, 10),
-  new THREE.MeshLambertMaterial({ color: 0xa3b7ce, flatShading: true })
+// Расчищенная снежная поляна у дома в глубине леса
+const cabinYard = new THREE.Mesh(
+  new THREE.CircleGeometry(5.8, 12),
+  new THREE.MeshLambertMaterial({ color: 0x93a8c0, flatShading: true })
 );
-cabinYardOuter.rotation.x = -Math.PI / 2;
-cabinYardOuter.position.set(CABIN_POS.x + 0.6, 0.015, CABIN_POS.z + 0.2);
-scene.add(cabinYardOuter);
+cabinYard.rotation.x = -Math.PI / 2;
+cabinYard.position.set(CABIN_POS.x + 1.4, 0.015, CABIN_POS.z + 0.3);
+scene.add(cabinYard);
 
-const cabinPorchApron = new THREE.Mesh(
-  new THREE.CircleGeometry(3.2, 8),
-  new THREE.MeshLambertMaterial({ color: 0x8ea3ba, flatShading: true })
-);
-cabinPorchApron.rotation.x = -Math.PI / 2;
-cabinPorchApron.position.set(CABIN_POS.x + 4.3, 0.022, CABIN_POS.z + 0.3);
-scene.add(cabinPorchApron);
-
-// Трапециевидный придорожный карман (стоянка одной машины у выхода тропы)
-function addFlatPolygon(ptsXZ, y, colorHex) {
-  const shape = new THREE.Shape();
-  shape.moveTo(ptsXZ[0][0], -ptsXZ[0][1]);
-  for (let i = 1; i < ptsXZ.length; i++) {
-    shape.lineTo(ptsXZ[i][0], -ptsXZ[i][1]);
-  }
-  shape.closePath();
-  const geo = new THREE.ShapeGeometry(shape);
-  geo.rotateX(-Math.PI / 2);
-  const mesh = new THREE.Mesh(
-    geo,
-    new THREE.MeshLambertMaterial({ color: colorHex, flatShading: true })
-  );
-  mesh.position.y = y;
-  scene.add(mesh);
-  return mesh;
-}
-
-addFlatPolygon([
-  [-5.6,   2.2],
-  [-11.8, -0.5],
-  [-12.2, -9.2],
-  [ -7.6, -13.2],
-  [ -5.6, -13.2]
-], 0.022, 0x889cb4);
-
-addFlatPolygon([
-  [-5.6,   0.4],
-  [-10.8, -1.6],
-  [-11.0, -8.5],
-  [ -7.4, -11.6],
-  [ -5.6, -11.6]
-], 0.030, 0x556272);
-
-// Следы шин от стоящей машины к выезду на трассу (соосны с rotY = -0.22)
-{
-  const rutsGroup = new THREE.Group();
-  rutsGroup.position.set(-7.35, 0.036, -7.8);
-  rutsGroup.rotation.y = -0.22;
-  const rutMat = new THREE.MeshLambertMaterial({ color: 0x3b4552, flatShading: true });
-  for (const sideOff of [-0.74, 0.74]) {
-    const rut = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 7.6), rutMat);
-    rut.rotation.x = -Math.PI / 2;
-    rut.position.set(sideOff, 0, 0);
-    rutsGroup.add(rut);
-  }
-  scene.add(rutsGroup);
-}
-
-// Универсальный построитель сплайновых лент (для трассы и лесной тропы)
-function buildSamplesRibbon(samples, leftOff, rightOff, yLeft, yRight, colorHex, opts = {}) {
+function buildRibbonFromSamples(samples, leftOff, rightOff, yLeft, yRight, colorHex, opts = {}) {
   const positions = [];
   const dashed = !!opts.dashed;
   const skipFn = opts.skipFn || null;
@@ -305,61 +241,111 @@ function buildSamplesRibbon(samples, leftOff, rightOff, yLeft, yRight, colorHex,
   return mesh;
 }
 
-// ==========================================
-// ГЕОМЕТРИЯ ЛЕСНОЙ ТРОПЫ И ДЕРЕВЯННЫЕ ВЕШКИ
-// ==========================================
-buildSamplesRibbon(trailSamples, -1.28, 1.28, 0.025, 0.025, 0x8ea3ba);
-buildSamplesRibbon(trailSamples, -0.52, 0.52, 0.033, 0.033, 0x768ca4);
-buildSamplesRibbon(trailSamples, -2.25, -1.22, 0.24, 0.02, 0xd8e6f5, {
-  skipFn: (s) => s.s < 3.6 || s.s > TRAIL_TOTAL_LEN - 5.5
+// Основная трасса: обочина, асфальт, разметка и сугробы
+buildRibbonFromSamples(roadSamples, -(ROAD_HALF_WIDTH + 1.7), ROAD_HALF_WIDTH + 1.7, 0.02, 0.02, 0x889cb4);
+buildRibbonFromSamples(roadSamples, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.04, 0.04, 0x252d39);
+buildRibbonFromSamples(roadSamples, -0.15, 0.15, 0.06, 0.06, 0xd4dfed, { dashed: true, basic: true });
+
+buildRibbonFromSamples(roadSamples, -(ROAD_HALF_WIDTH + 3.1), -(ROAD_HALF_WIDTH + 1.6), 0.34, 0.02, 0xdce8f6, {
+  stepIdx: 2,
+  skipFn: (s) => s.s < 23 || Math.abs(s.s - FALLEN_TREE_SPECS[0].dist) < 22
 });
-buildSamplesRibbon(trailSamples, 1.22, 2.25, 0.02, 0.24, 0xd8e6f5, {
-  skipFn: (s) => s.s < 3.6 || s.s > TRAIL_TOTAL_LEN - 5.5
+buildRibbonFromSamples(roadSamples, ROAD_HALF_WIDTH + 1.6, ROAD_HALF_WIDTH + 3.1, 0.02, 0.34, 0xdce8f6, {
+  stepIdx: 2,
+  skipFn: (s) => s.s < 20 || Math.abs(s.s - GAS_STATION_DIST) < 34 || Math.abs(s.s - FALLEN_TREE_SPECS[1].dist) < 22
 });
 
-// Невысокие деревянные вешки-ориентиры по краям тропы
+// Визуальное продолжение трассы на юг (z = 6..32) — задел под будущую дорогу в гору и туннель
 {
-  const stakeRatios = [0.16, 0.32, 0.56, 0.72, 0.85];
-  const stakeWoodMat = new THREE.MeshLambertMaterial({ color: 0x4b311e, flatShading: true });
-  const stakePaintMat = new THREE.MeshBasicMaterial({ color: 0xc95238 });
-  const stakeSnowMat = new THREE.MeshLambertMaterial({ color: 0xdfeafa, flatShading: true });
+  const tailLen = 26;
+  const tailZ = 6 + tailLen * 0.5;
+  const tailShoulder = new THREE.Mesh(
+    new THREE.PlaneGeometry((ROAD_HALF_WIDTH + 1.7) * 2, tailLen),
+    new THREE.MeshLambertMaterial({ color: 0x889cb4, flatShading: true })
+  );
+  tailShoulder.rotation.x = -Math.PI / 2;
+  tailShoulder.position.set(0, 0.02, tailZ);
 
-  stakeRatios.forEach((r, idx) => {
-    const s = getTrailSampleAtRatio(r);
-    const side = idx % 2 === 0 ? -1 : 1;
-    const off = 1.62 * side;
-    const g = new THREE.Group();
-    g.position.set(s.x + s.rx * off, 0, s.z + s.rz * off);
-    g.rotation.z = side * 0.08;
-    g.rotation.x = (idx % 2 === 0 ? 0.05 : -0.05);
+  const tailAsphalt = new THREE.Mesh(
+    new THREE.PlaneGeometry(ROAD_HALF_WIDTH * 2, tailLen),
+    new THREE.MeshLambertMaterial({ color: 0x252d39, flatShading: true })
+  );
+  tailAsphalt.rotation.x = -Math.PI / 2;
+  tailAsphalt.position.set(0, 0.04, tailZ);
+  scene.add(tailShoulder, tailAsphalt);
 
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 0.82, 5), stakeWoodMat);
-    pole.position.y = 0.41;
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.052, 0.14, 5), stakePaintMat);
-    band.position.y = 0.68;
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.09, 5), stakeSnowMat);
-    cap.position.y = 0.84;
+  const dashMat = new THREE.MeshBasicMaterial({ color: 0xd4dfed });
+  for (const dz of [10, 19, 28]) {
+    const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 4.4), dashMat);
+    dash.rotation.x = -Math.PI / 2;
+    dash.position.set(0, 0.06, dz);
+    scene.add(dash);
+  }
 
-    g.add(pole, band, cap);
-    scene.add(g);
-  });
+  const bankMat = new THREE.MeshLambertMaterial({ color: 0xdce8f6, flatShading: true });
+  for (const side of [-1, 1]) {
+    const bank = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.32, tailLen), bankMat);
+    bank.position.set(side * (ROAD_HALF_WIDTH + 2.35), 0.14, tailZ);
+    scene.add(bank);
+  }
 }
 
 // ==========================================
-// ОБОЧИНА, АСФАЛЬТ, РАЗМЕТКА И СУГРОБЫ ОСНОВНОЙ ТРАССЫ
+// ОБОЧИННЫЙ КАРМАН ДЛЯ МАШИНЫ + СЛЕДЫ КОЛЁС НА СНЕГУ
 // ==========================================
-buildSamplesRibbon(roadSamples, -(ROAD_HALF_WIDTH + 1.7), ROAD_HALF_WIDTH + 1.7, 0.02, 0.02, 0x889cb4);
-buildSamplesRibbon(roadSamples, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.04, 0.04, 0x252d39);
-buildSamplesRibbon(roadSamples, -0.15, 0.15, 0.06, 0.06, 0xd4dfed, { dashed: true, basic: true });
+{
+  const slices = [
+    { z:   3.6, xL:  -7.3, xR: -5.5 },
+    { z:   1.4, xL: -10.3, xR: -5.5 },
+    { z: -10.0, xL: -10.3, xR: -5.5 },
+    { z: -12.8, xL:  -7.3, xR: -5.5 }
+  ];
+  const y = 0.022;
+  const pos = [];
+  for (let i = 0; i < slices.length - 1; i++) {
+    const a = slices[i];
+    const b = slices[i + 1];
+    pos.push(
+      a.xL, y, a.z,  a.xR, y, a.z,  b.xL, y, b.z,
+      a.xR, y, a.z,  b.xR, y, b.z,  b.xL, y, b.z
+    );
+  }
+  const pocketGeo = new THREE.BufferGeometry();
+  pocketGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  pocketGeo.computeVertexNormals();
+  const pocketMesh = new THREE.Mesh(
+    pocketGeo,
+    new THREE.MeshLambertMaterial({ color: 0x7b90a8, flatShading: true })
+  );
+  scene.add(pocketMesh);
 
-// Слева оставляем чистый выезд из парковочного кармана (s < 28)
-buildSamplesRibbon(roadSamples, -(ROAD_HALF_WIDTH + 3.1), -(ROAD_HALF_WIDTH + 1.6), 0.34, 0.02, 0xdce8f6, {
-  stepIdx: 2,
-  skipFn: (s) => s.s < 28 || Math.abs(s.s - FALLEN_TREE_SPECS[0].dist) < 22
+  // Следы шин в снегу от припаркованной машины
+  const mainCar = CAR_CONFIGS[0];
+  if (mainCar) {
+    const rutGroup = new THREE.Group();
+    rutGroup.position.set(mainCar.x, 0.036, mainCar.z);
+    rutGroup.rotation.y = mainCar.rotY || 0;
+    const rutMat = new THREE.MeshLambertMaterial({ color: 0x4e5f73, flatShading: true });
+    for (const rx of [-0.74, 0.74]) {
+      const rut = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 6.6), rutMat);
+      rut.rotation.x = -Math.PI / 2;
+      rut.position.set(rx, 0, 0.35);
+      rutGroup.add(rut);
+    }
+    scene.add(rutGroup);
+  }
+}
+
+// ==========================================
+// ГЕОМЕТРИЯ ЛЕСНОЙ ТРОПЫ (УТОПТАННЫЙ СНЕГ, КОЛЕЯ, СУГРОБЫ ПО КРАЯМ)
+// ==========================================
+buildRibbonFromSamples(cabinPathSamples, -1.08, 1.08, 0.024, 0.024, 0x7d92ab);
+buildRibbonFromSamples(cabinPathSamples, -0.44, 0.44, 0.032, 0.032, 0x62758c);
+buildRibbonFromSamples(cabinPathSamples, -1.85, -1.04, 0.22, 0.024, 0xdce8f6, {
+  skipFn: (s) => s.s < 2.2 || s.s > CABIN_PATH_LEN - 3.2
 });
-buildSamplesRibbon(roadSamples, ROAD_HALF_WIDTH + 1.6, ROAD_HALF_WIDTH + 3.1, 0.02, 0.34, 0xdce8f6, {
-  stepIdx: 2,
-  skipFn: (s) => s.s < 16 || Math.abs(s.s - GAS_STATION_DIST) < 34 || Math.abs(s.s - FALLEN_TREE_SPECS[1].dist) < 22
+buildRibbonFromSamples(cabinPathSamples, 1.04, 1.85, 0.024, 0.22, 0xdce8f6, {
+  skipFn: (s) => s.s < 2.2 || s.s > CABIN_PATH_LEN - 3.2
 });
 
 // Светоотражающие столбики и шевроны крутых поворотов
@@ -369,7 +355,7 @@ for (let i = 6; i < roadSamples.length - 6; i += 8) {
   const s = roadSamples[i];
   if (Math.abs(s.s - GAS_STATION_DIST) < 30) continue;
   const edge = ROAD_HALF_WIDTH + 1.05;
-  if (s.s >= 28) {
+  if (s.s >= 22) {
     postList.push({ x: s.x - s.rx * edge, z: s.z - s.rz * edge });
   }
   postList.push({ x: s.x + s.rx * edge, z: s.z + s.rz * edge });
@@ -388,6 +374,12 @@ for (let i = 6; i < roadSamples.length - 6; i += 8) {
       dirLeft: dAng > 0
     });
   }
+}
+
+// Пара столбиков вдоль южного продолжения дороги
+for (const pz of [14, 24]) {
+  postList.push({ x: ROAD_HALF_WIDTH + 1.05, z: pz });
+  postList.push({ x: -(ROAD_HALF_WIDTH + 1.05), z: pz });
 }
 
 const dummy = new THREE.Object3D();
