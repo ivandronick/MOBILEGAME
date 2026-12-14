@@ -8,7 +8,6 @@ import {
   circleVsCirclePush,
   circleVsAABBPush
 } from './engine.js';
-import { feedbackCollision } from './feedback.js';
 
 // Модель персонажа (для мультиплеера и NPC)
 export function createCharacterMesh(jacketHex) {
@@ -420,9 +419,6 @@ export function resolveCarCollisions(car) {
     }
   }
 
-  if (maxImpact > 1.4) {
-    feedbackCollision(maxImpact);
-  }
   if (maxImpact > 2.2) {
     camState.shake = Math.min(0.11, camState.shake + maxImpact * 0.009);
   }
