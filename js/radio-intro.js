@@ -79,10 +79,12 @@ function updateDialVisuals() {
 
   if (!isLocked) {
     updateRadioStatic(proximity, false);
-    if (dist <= LOCK_TOLERANCE * 1.6) {
-      lampEl.classList.add('near');
-    } else {
-      lampEl.classList.remove('near');
+    if (lampEl) {
+      if (dist <= LOCK_TOLERANCE * 1.6) {
+        lampEl.classList.add('near');
+      } else {
+        lampEl.classList.remove('near');
+      }
     }
   }
 }
@@ -119,6 +121,7 @@ function setFrequency(newFreq) {
 }
 
 function typeRadioMessage(fullText, baseDelayMs, onDone) {
+  if (!voiceBoxEl) return;
   voiceBoxEl.style.display = 'block';
   voiceBoxEl.textContent = '';
   let idx = 0;
@@ -147,9 +150,11 @@ function triggerSignalBroadcast() {
   updateDialVisuals();
   updateRadioStatic(1, true);
 
-  lampEl.classList.remove('near');
-  lampEl.classList.add('locked');
-  promptEl.classList.remove('visible');
+  if (lampEl) {
+    lampEl.classList.remove('near');
+    lampEl.classList.add('locked');
+  }
+  if (promptEl) promptEl.classList.remove('visible');
 
   const msgPart1 = '«Они идут. Людей почти не осталось, я один на радио вышке, здесь есть убежище. Важно, код: 18….»';
 
@@ -157,17 +162,19 @@ function triggerSignalBroadcast() {
     typeRadioMessage(msgPart1, 46, () => {
       addTimer(() => {
         if (isFinished) return;
-        lampEl.classList.add('scream');
+        if (lampEl) lampEl.classList.add('scream');
         feedbackRadioShriek();
-        voiceBoxEl.textContent =
-          '«Они идут. Людей почти не осталось, я один на радио вышке, здесь есть убежище. Важно, код: 18…. ААА!!»';
+        if (voiceBoxEl) {
+          voiceBoxEl.textContent =
+            '«Они идут. Людей почти не осталось, я один на радио вышке, здесь есть убежище. Важно, код: 18…. ААА!!»';
+        }
 
         addTimer(() => {
           if (isFinished) return;
           stopRadioStatic();
-          lampEl.classList.remove('locked', 'scream');
-          unitEl.classList.add('power-off');
-          voiceBoxEl.style.display = 'none';
+          if (lampEl) lampEl.classList.remove('locked', 'scream');
+          if (unitEl) unitEl.classList.add('power-off');
+          if (voiceBoxEl) voiceBoxEl.style.display = 'none';
 
           addTimer(() => {
             wakeUpInCabin();
@@ -204,7 +211,7 @@ export function wakeUpInCabin() {
   player.mode = 'walk';
   player.storyFlags.introDone = true;
 
-  screenEl.style.display = 'none';
+  if (screenEl) screenEl.style.display = 'none';
   setControlsMode('walk');
 
   playSingleBlink();
@@ -231,27 +238,27 @@ export function startRadioIntro() {
   player.mode = 'intro';
   setControlsMode('intro');
 
-  screenEl.style.display = 'flex';
-  unitEl.classList.remove('emerged', 'power-off');
-  lampEl.classList.remove('near', 'locked', 'scream');
+  if (screenEl) screenEl.style.display = 'flex';
+  if (unitEl) unitEl.classList.remove('emerged', 'power-off');
+  if (lampEl) lampEl.classList.remove('near', 'locked', 'scream');
   if (targetMarkEl) targetMarkEl.classList.remove('hot');
-  promptEl.classList.remove('visible');
-  voiceBoxEl.style.display = 'none';
-  skipBtnEl.classList.remove('visible');
+  if (promptEl) promptEl.classList.remove('visible');
+  if (voiceBoxEl) voiceBoxEl.style.display = 'none';
+  if (skipBtnEl) skipBtnEl.classList.remove('visible');
   updateDialVisuals();
 
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
-      unitEl.classList.add('emerged');
+      if (unitEl) unitEl.classList.add('emerged');
     });
   });
 
   addTimer(() => {
-    promptEl.classList.add('visible');
+    if (promptEl) promptEl.classList.add('visible');
   }, 1200);
 
   addTimer(() => {
-    skipBtnEl.classList.add('visible');
+    if (skipBtnEl) skipBtnEl.classList.add('visible');
   }, 2800);
 }
 
