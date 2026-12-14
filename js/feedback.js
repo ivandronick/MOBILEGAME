@@ -8,7 +8,6 @@ let lastTickTime = 0;
 let lastCollisionTime = 0;
 let lastRadioTickTime = 0;
 
-// Непрерывный узел эфирного шипения для вступления с радио
 let radioNoiseNode = null;
 let radioFilterNode = null;
 let radioGainNode = null;
@@ -118,7 +117,7 @@ export function feedbackCollision(impactSpeed) {
 }
 
 // ==========================================
-// ЗВУКИ ДЛЯ СТАРОГО РАДИО, КЛЮЧЕЙ И ДВЕРИ
+// ЗВУКИ ДЛЯ РАДИО, КЛЮЧЕЙ, ДВЕРЕЙ, ТОПЛИВА И ЩИТКА
 // ==========================================
 export function startRadioStatic() {
   unlockFeedback();
@@ -211,7 +210,39 @@ export function feedbackPickupKeys() {
   }, 45);
 }
 
+export function feedbackPickupCanister() {
+  vibrateSafe(26);
+  playTone(220, 310, 0.07, 0.09, 'triangle');
+  setTimeout(() => {
+    playTone(340, 260, 0.06, 0.07, 'sine');
+  }, 55);
+}
+
 export function feedbackDoorCreak(opening) {
   vibrateSafe(22);
   playTone(opening ? 135 : 175, opening ? 210 : 105, 0.16, 0.08, 'sawtooth');
+}
+
+export function feedbackKeyUnlock() {
+  vibrateSafe([18, 20, 28]);
+  playTone(1250, 920, 0.05, 0.08, 'square');
+  setTimeout(() => {
+    playTone(880, 1320, 0.06, 0.08, 'triangle');
+  }, 65);
+}
+
+export function feedbackFuelEmpty() {
+  vibrateSafe([30, 40, 30]);
+  playTone(165, 58, 0.18, 0.11, 'sawtooth');
+  setTimeout(() => {
+    playTone(125, 44, 0.22, 0.10, 'sawtooth');
+  }, 190);
+}
+
+export function feedbackBreakerSwitch() {
+  vibrateSafe([32, 24, 42]);
+  playTone(190, 75, 0.06, 0.13, 'square');
+  setTimeout(() => {
+    playTone(120, 240, 0.18, 0.07, 'sawtooth');
+  }, 55);
 }
