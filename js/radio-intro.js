@@ -204,9 +204,9 @@ export function wakeUpInCabin() {
   clearAllTimers();
   stopRadioStatic();
 
-  player.x = -4.35;
-  player.z = 8.55;
-  player.yaw = 1.15;
+  player.x = player.spawnX;
+  player.z = player.spawnZ;
+  player.yaw = player.spawnYaw;
   player.pitch = -0.05;
   player.mode = 'walk';
   player.storyFlags.introDone = true;
