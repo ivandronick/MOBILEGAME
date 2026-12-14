@@ -174,9 +174,15 @@ canvas {
   text-shadow: 0 0 4px rgba(140, 220, 120, 0.5);
 }
 
-.radio-scale-marks .target-freq {
-  color: #ff9966;
+.radio-scale-marks span {
+  transition: color 0.15s ease, text-shadow 0.15s ease;
+}
+
+/* Подсветка нужной частоты появляется только при сильном приближении */
+.radio-scale-marks span.near-target {
+  color: #ff6b4a;
   font-weight: bold;
+  text-shadow: 0 0 8px rgba(255, 80, 50, 0.9);
 }
 
 .radio-needle {
@@ -730,6 +736,13 @@ select {
 .ctrl-btn.pedal {
   height: 82px;
   font-size: 12px;
+}
+
+.ctrl-btn.pedal.disabled {
+  background: rgba(34, 38, 48, 0.55);
+  border-color: #555e6e;
+  color: #6c7687;
+  opacity: 0.65;
 }
 
 .ctrl-btn.action {
