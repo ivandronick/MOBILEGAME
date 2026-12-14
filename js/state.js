@@ -26,24 +26,25 @@ export const GAME_CONSTANTS = {
   ]
 };
 
-// Состояние локального игрока (готово для инвентаря, топлива и сюжета)
+// Состояние локального игрока
 export const player = {
-  mode: 'walk', // 'walk' | 'car' | 'cutscene'
+  mode: 'walk', // 'intro' | 'walk' | 'car'
   carIdx: -1,
-  x: 1.4,
-  z: 15.2,
-  yaw: 0.12,
-  pitch: -0.02,
+  x: -4.35,
+  z: 8.55,
+  yaw: 1.15,
+  pitch: -0.04,
   walkSpeed: 0,
   walkPhase: 0,
   lastRoadIdx: 0,
   visitedGasStation: false,
-  // Задел под сюжет, предметы и топливо
   inventory: [],
   fuel: 100,
   storyFlags: {
     introDone: false,
+    blinkPlayed: false,
     hasGasKeys: false,
+    cabinDoorOpen: false,
     stationPowerOn: false,
     canisterFilled: false
   }
@@ -61,7 +62,7 @@ export const camState = {
   prevSpeed: 0
 };
 
-// Состояние ввода (изолировано для легкой замены крестовины на джойстик)
+// Состояние ввода
 export const input = {
   left: false,
   right: false,
@@ -71,7 +72,6 @@ export const input = {
   wBack: false,
   wLeft: false,
   wRight: false,
-  // Аналоговые оси (0..1 / -1..1) для будущего виртуального джойстика
   joyWalkX: 0,
   joyWalkY: 0,
   joySteerX: 0,
@@ -98,5 +98,6 @@ export const netState = {
 
 // Вспомогательное состояние интерфейса
 export const uiState = {
-  nearestFreeCarIdx: -1
+  nearestFreeCarIdx: -1,
+  activeInteractable: null
 };
