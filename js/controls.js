@@ -1,12 +1,30 @@
 // ==========================================
-// УПРАВЛЕНИЕ: МУЛЬТИТАЧ, ОБЗОР, ПОСАДКА/ВЫХОД ИЗ АВТО
-// (Изолированный модуль для замены кнопок на джойстик)
+// УПРАВЛЕНИЕ: ВИРТУАЛЬНЫЕ ДЖОЙСТИКИ, ПЕДАЛИ, ОБЗОР, ПОСАДКА/ВЫХОД
 // ==========================================
 import { player, camState, input, cars, netState, uiState } from './state.js';
 import { scene, camera, renderer } from './engine.js';
 import { fpInterior, updateCarLightsVisual, resolvePlayerCollisions } from './vehicles.js';
 import { uiRefs, showHint, setControlsMode } from './ui.js';
 import { sendMyState, sendCarPark } from './network.js';
+
+let walkJoystick = null;
+let carJoystick = null;
+
+function resetAllInputs() {
+  input.left = false;
+  input.right = false;
+  input.gas = false;
+  input.brake = false;
+  input.wFwd = false;
+  input.wBack = false;
+  input.wLeft = false;
+  input.wRight = false;
+  input.joyWalkX = 0;
+  input.joyWalkY = 0;
+  input.joySteerX = 0;
+  if (walkJoystick) walkJoystick.reset();
+  if (carJoystick) carJoystick.reset();
+}
 
 export function enterCar(idx) {
   const car = cars[idx];
@@ -16,6 +34,7 @@ export function enterCar(idx) {
     return;
   }
 
+  resetAllInputs();
   player.mode = 'car';
   player.carIdx = idx;
   car.driverId = netState.myId;
@@ -47,6 +66,7 @@ export function exitCar() {
   const sideX = car.x - Math.cos(car.rotY) * 1.65;
   const sideZ = car.z + Math.sin(car.rotY) * 1.65;
 
+  resetAllInputs();
   car.driverId = null;
   car.speed = 0;
   car.angVel = 0;
@@ -71,10 +91,121 @@ export function exitCar() {
   sendMyState(false);
 }
 
+function createVirtualJoystick(zoneId, knobId, opts) {
+  const zone = document.getElementById(zoneId);
+  const knob = document.getElementById(knobId);
+  const maxRadius = opts.maxRadius || 36;
+  const deadzone = opts.deadzone || 0.12;
+  const lockY = !!opts.lockY;
+
+  let activeTouchId = null;
+  let mouseDown = false;
+  let centerX = 0;
+  let centerY = 0;
+
+  function applyDeadzone(val) {
+    const abs = Math.abs(val);
+    if (abs <= deadzone) return 0;
+    return Math.sign(val) * ((abs - deadzone) / (1 - deadzone));
+  }
+
+  function updateFromClient(clientX, clientY) {
+    let dx = clientX - centerX;
+    let dy = lockY ? 0 : clientY - centerY;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist > maxRadius) {
+      const scale = maxRadius / dist;
+      dx *= scale;
+      dy *= scale;
+    }
+
+    knob.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+
+    const normX = applyDeadzone(dx / maxRadius);
+    const normY = lockY ? 0 : applyDeadzone(dy / maxRadius);
+    opts.onChange(normX, normY);
+  }
+
+  function reset() {
+    activeTouchId = null;
+    mouseDown = false;
+    zone.classList.remove('active');
+    knob.style.transform = 'translate3d(0px, 0px, 0)';
+    opts.onChange(0, 0);
+  }
+
+  function beginAt(clientX, clientY) {
+    const rect = zone.getBoundingClientRect();
+    centerX = rect.left + rect.width * 0.5;
+    centerY = rect.top + rect.height * 0.5;
+    zone.classList.add('active');
+    updateFromClient(clientX, clientY);
+  }
+
+  zone.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (activeTouchId !== null || e.changedTouches.length === 0) return;
+    const t = e.changedTouches[0];
+    activeTouchId = t.identifier;
+    beginAt(t.clientX, t.clientY);
+  }, { passive: false });
+
+  zone.addEventListener('touchmove', (e) => {
+    if (activeTouchId === null) return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
+      if (t.identifier === activeTouchId) {
+        e.preventDefault();
+        e.stopPropagation();
+        updateFromClient(t.clientX, t.clientY);
+        break;
+      }
+    }
+  }, { passive: false });
+
+  function onTouchEnd(e) {
+    if (activeTouchId === null) return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === activeTouchId) {
+        e.preventDefault();
+        reset();
+        break;
+      }
+    }
+  }
+
+  zone.addEventListener('touchend', onTouchEnd, { passive: false });
+  zone.addEventListener('touchcancel', onTouchEnd, { passive: false });
+
+  // Поддержка мыши для теста на ПК
+  zone.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    mouseDown = true;
+    beginAt(e.clientX, e.clientY);
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!mouseDown) return;
+    updateFromClient(e.clientX, e.clientY);
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (mouseDown) reset();
+  });
+
+  return {
+    reset,
+    getTouchId: () => activeTouchId
+  };
+}
+
 function bindHoldBtn(id, key) {
   const el = document.getElementById(id);
   const onDown = (e) => {
     e.preventDefault();
+    e.stopPropagation();
     input[key] = true;
     el.classList.add('active');
   };
@@ -94,14 +225,30 @@ function bindHoldBtn(id, key) {
 }
 
 export function initControls() {
-  bindHoldBtn('btn-left', 'left');
-  bindHoldBtn('btn-right', 'right');
+  // 1) Джойстик ходьбы (360° плавная скорость)
+  walkJoystick = createVirtualJoystick('joy-walk', 'joy-walk-knob', {
+    maxRadius: 36,
+    deadzone: 0.14,
+    lockY: false,
+    onChange: (nx, ny) => {
+      input.joyWalkX = nx;
+      input.joyWalkY = ny;
+    }
+  });
+
+  // 2) Рулевой джойстик в машине (плавный угол поворота колес)
+  carJoystick = createVirtualJoystick('joy-car', 'joy-car-knob', {
+    maxRadius: 36,
+    deadzone: 0.08,
+    lockY: true,
+    onChange: (nx) => {
+      input.joySteerX = nx;
+    }
+  });
+
+  // 3) Педали газа и тормоза
   bindHoldBtn('btn-gas', 'gas');
   bindHoldBtn('btn-brake', 'brake');
-  bindHoldBtn('btn-walk-fwd', 'wFwd');
-  bindHoldBtn('btn-walk-back', 'wBack');
-  bindHoldBtn('btn-walk-left', 'wLeft');
-  bindHoldBtn('btn-walk-right', 'wRight');
 
   function handleEnterPress(e) {
     if (e) e.preventDefault();
@@ -119,6 +266,7 @@ export function initControls() {
   uiRefs.btnExitEl.addEventListener('touchstart', handleExitPress, { passive: false });
   uiRefs.btnExitEl.addEventListener('click', handleExitPress);
 
+  // Клавиатура (WASD / Стрелки / E) для отладки на компьютере
   window.addEventListener('keydown', (e) => {
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') { input.left = true; input.wLeft = true; }
     if (e.code === 'ArrowRight' || e.code === 'KeyD') { input.right = true; input.wRight = true; }
@@ -137,15 +285,23 @@ export function initControls() {
     if (e.code === 'ArrowDown' || e.code === 'KeyS') { input.brake = false; input.wBack = false; }
   });
 
+  // Свободный обзор свайпом (изолирован от пальца на джойстике)
   let lastLookX = 0;
   let lastLookY = 0;
 
   renderer.domElement.addEventListener('touchstart', (e) => {
-    if (input.lookTouchId === null && e.changedTouches.length > 0) {
-      const t = e.changedTouches[0];
-      input.lookTouchId = t.identifier;
-      lastLookX = t.clientX;
-      lastLookY = t.clientY;
+    if (input.lookTouchId !== null) return;
+    const walkTid = walkJoystick ? walkJoystick.getTouchId() : null;
+    const carTid = carJoystick ? carJoystick.getTouchId() : null;
+
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
+      if (t.identifier !== walkTid && t.identifier !== carTid) {
+        input.lookTouchId = t.identifier;
+        lastLookX = t.clientX;
+        lastLookY = t.clientY;
+        break;
+      }
     }
   }, { passive: true });
 
