@@ -174,7 +174,7 @@ canvas {
   text-shadow: 0 0 4px rgba(140, 220, 120, 0.5);
 }
 
-/* Нужная частота по умолчанию выглядит как обычная шкала и подсвечивается только при сильном приближении */
+/* Нужная частота по умолчанию не выделяется и подкрашивается только при сильном приближении */
 .radio-scale-marks .target-freq {
   color: #9ec493;
   transition: color 0.14s ease, text-shadow 0.14s ease;
@@ -743,6 +743,7 @@ select {
   background: rgba(45, 22, 22, 0.48);
   border-color: rgba(160, 75, 75, 0.45);
   color: rgba(210, 130, 130, 0.55);
+  pointer-events: none;
 }
 
 .ctrl-btn.action {
