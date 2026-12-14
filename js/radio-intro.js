@@ -68,9 +68,9 @@ function updateDialVisuals() {
   const dist = Math.abs(currentFreq - TARGET_FREQ);
   const proximity = Math.max(0, 1 - dist / 4.2);
 
-  // Подкрашиваем нужную частоту на шкале ТОЛЬКО при сильном приближении к ней
+  // Подкрашиваем нужную частоту на шкале ТОЛЬКО при сильном приближении к ней (±0.85 МГц)
   if (targetMarkEl) {
-    if (isLocked || dist <= 0.9) {
+    if (isLocked || dist <= 0.85) {
       targetMarkEl.classList.add('hot');
     } else {
       targetMarkEl.classList.remove('hot');
@@ -186,4 +186,143 @@ function playSingleBlink() {
   blinkOverlayEl.classList.add('play');
 
   setTimeout(() => {
-    blinkOverlayEl.style.display =
+    blinkOverlayEl.style.display = 'none';
+    blinkOverlayEl.classList.remove('play');
+  }, 2800);
+}
+
+export function wakeUpInCabin() {
+  if (isFinished) return;
+  isFinished = true;
+  clearAllTimers();
+  stopRadioStatic();
+
+  player.x = -4.35;
+  player.z = 8.55;
+  player.yaw = 1.15;
+  player.pitch = -0.05;
+  player.mode = 'walk';
+  player.storyFlags.introDone = true;
+
+  screenEl.style.display = 'none';
+  setControlsMode('walk');
+
+  playSingleBlink();
+
+  setTimeout(() => {
+    showStorySubtitle(
+      'Черт, нужно выбираться отсюда, вышка в 5 км отсюда. На АЗС есть топливо, иначе я не доеду.',
+      7200
+    );
+  }, 1100);
+}
+
+export function startRadioIntro() {
+  if (player.storyFlags.introDone) {
+    setControlsMode('walk');
+    return;
+  }
+
+  isLocked = false;
+  isFinished = false;
+  currentFreq = 91.4;
+  knobAngle = -105;
+
+  player.mode = 'intro';
+  setControlsMode('intro');
+
+  screenEl.style.display = 'flex';
+  unitEl.classList.remove('emerged', 'power-off');
+  lampEl.classList.remove('near', 'locked', 'scream');
+  if (targetMarkEl) targetMarkEl.classList.remove('hot');
+  promptEl.classList.remove('visible');
+  voiceBoxEl.style.display = 'none';
+  skipBtnEl.classList.remove('visible');
+  updateDialVisuals();
+
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      unitEl.classList.add('emerged');
+    });
+  });
+
+  addTimer(() => {
+    promptEl.classList.add('visible');
+  }, 1200);
+
+  addTimer(() => {
+    skipBtnEl.classList.add('visible');
+  }, 2800);
+}
+
+function onKnobStart(clientX, clientY) {
+  if (isLocked || isFinished) return;
+  unlockFeedback();
+  startRadioStatic();
+  isDragging = true;
+  lastDragX = clientX;
+  lastDragY = clientY;
+}
+
+function onKnobMove(clientX, clientY) {
+  if (!isDragging || isLocked || isFinished) return;
+  const dx = clientX - lastDragX;
+  const dy = clientY - lastDragY;
+  lastDragX = clientX;
+  lastDragY = clientY;
+
+  const rect = knobEl.getBoundingClientRect();
+  const cx = rect.left + rect.width * 0.5;
+  const cy = rect.top + rect.height * 0.5;
+  const rx = clientX - cx;
+  const ry = clientY - cy;
+
+  const cross = rx * dy - ry * dx;
+  const rotaryStep = cross * 0.0014;
+  const linearStep = (dx - dy) * 0.055;
+
+  setFrequency(currentFreq + rotaryStep + linearStep);
+}
+
+function onKnobEnd() {
+  isDragging = false;
+}
+
+if (knobEl) {
+  knobEl.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    if (e.changedTouches.length > 0) {
+      const t = e.changedTouches[0];
+      onKnobStart(t.clientX, t.clientY);
+    }
+  }, { passive: false });
+
+  window.addEventListener('touchmove', (e) => {
+    if (!isDragging) return;
+    if (e.changedTouches.length > 0) {
+      const t = e.changedTouches[0];
+      onKnobMove(t.clientX, t.clientY);
+    }
+  }, { passive: true });
+
+  window.addEventListener('touchend', onKnobEnd, { passive: true });
+  window.addEventListener('touchcancel', onKnobEnd, { passive: true });
+
+  knobEl.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    onKnobStart(e.clientX, e.clientY);
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (isDragging) onKnobMove(e.clientX, e.clientY);
+  });
+
+  window.addEventListener('mouseup', onKnobEnd);
+}
+
+if (skipBtnEl) {
+  skipBtnEl.addEventListener('click', () => {
+    unlockFeedback();
+    wakeUpInCabin();
+  });
+}
