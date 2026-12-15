@@ -10,6 +10,7 @@ import {
   minDistToCabinPath,
   gasSample
 } from './road.js';
+import { isOnFlatPlateau } from './location-ridge.js';
 
 let snowNear = null;
 let snowFar = null;
@@ -18,6 +19,9 @@ function isClearForTree(tx, tz) {
   const cab = GAME_CONSTANTS.CABIN_POS;
   const pk = GAME_CONSTANTS.PARKING_POCKET;
   const cl = GAME_CONSTANTS.CAR_LANTERN_POS;
+
+  // 0) Не ставим деревья на стене хребта и над обрывом
+  if (!isOnFlatPlateau(tx, tz, 4.5)) return false;
 
   // 1) Поляна дома, крыльцо, поленница и забор
   if (Math.hypot(tx - cab.x, tz - cab.z) < 7.4) return false;
