@@ -12,7 +12,7 @@ export const GAME_CONSTANTS = {
   ROAD_CELL: 24,
   GAS_STATION_DIST: 1000, // Ровно 1.00 км от старта
   FUEL_OUT_DIST: 900,     // За 100 м до АЗС кончается бензин
-  TOPIC_BASE: 'ivandronick/winterdrive98/v6/',
+  TOPIC_BASE: 'ivandronick/winterdrive98/v7/',
 
   // Позиция дома в глубине леса, точки пробуждения и лесная тропа до дороги
   CABIN_POS,
@@ -51,6 +51,8 @@ export const player = {
   mode: 'walk', // 'intro' | 'walk' | 'car'
   carIdx: -1,
   x: GAME_CONSTANTS.PLAYER_SPAWN_HOST.x,
+  y: 0,
+  vy: 0,
   z: GAME_CONSTANTS.PLAYER_SPAWN_HOST.z,
   yaw: GAME_CONSTANTS.PLAYER_SPAWN_HOST.yaw,
   spawnX: GAME_CONSTANTS.PLAYER_SPAWN_HOST.x,
