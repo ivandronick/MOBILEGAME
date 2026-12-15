@@ -8,6 +8,7 @@ import {
   circleVsCirclePush,
   circleVsAABBPush
 } from './engine.js';
+import { resolveMountainWallCollision } from './location-ridge.js';
 
 // Модель персонажа (для мультиплеера и NPC)
 export function createCharacterMesh(jacketHex) {
@@ -222,6 +223,8 @@ function createDetailedCar(cfg, index) {
     frontPivots,
     wheelMeshes,
     x: cfg.x,
+    y: 0,
+    vy: 0,
     z: cfg.z,
     rotY: 0,
     speed: 0,
@@ -419,6 +422,15 @@ export function resolveCarCollisions(car) {
     }
   }
 
+  // Коллизия с каменной стеной горного хребта справа
+  for (const sp of spheres) {
+    const wallHit = resolveMountainWallCollision(sp.x, sp.z, sp.r + 0.6);
+    if (wallHit) {
+      applyHit(wallHit);
+      spheres = getCarSpheres(car);
+    }
+  }
+
   if (maxImpact > 2.2) {
     camState.shake = Math.min(0.11, camState.shake + maxImpact * 0.009);
   }
@@ -451,5 +463,12 @@ export function resolvePlayerCollisions() {
         player.z += hit.pz;
       }
     }
+  }
+
+  // Коллизия с каменной стеной горного хребта справа
+  const wallHit = resolveMountainWallCollision(player.x, player.z, pr + 0.5);
+  if (wallHit) {
+    player.x += wallHit.px;
+    player.z += wallHit.pz;
   }
 }
