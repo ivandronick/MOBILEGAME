@@ -188,12 +188,7 @@ export function findNearestRoadSample(x, z, hintIdx = -1) {
 export const gasSample = getRoadSampleAtDist(GAS_STATION_DIST);
 export const gasStationCenter = { x: gasSample.x, z: gasSample.z, rotY: gasSample.rotY };
 
-// Снежная земля
-const groundMat = new THREE.MeshLambertMaterial({ color: 0xb7cbe0, flatShading: true });
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(920, 2100), groundMat);
-ground.rotation.x = -Math.PI / 2;
-ground.position.set(50, 0, -680);
-scene.add(ground);
+// Примечание: снежная земля теперь строится вместе с горным хребтом и обрывом в js/location-ridge.js
 
 // Расчищенная снежная поляна у дома в глубине леса
 const cabinYard = new THREE.Mesh(
