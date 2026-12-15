@@ -5,6 +5,7 @@ import { GAME_CONSTANTS, player, camState, input, cars, netState } from './state
 import { scene, camera, renderer, moonDisc, updateEnvLightPool } from './engine.js';
 import { roadSamples, gasSample, findNearestRoadSample } from './road.js';
 import { initWorldLocations, worldLocations } from './world-locations.js';
+import { getTerrainHeight } from './location-ridge.js';
 import { initEnvironment, updateWeather } from './world-environment.js';
 import {
   initVehicles,
@@ -116,11 +117,38 @@ function animate(now) {
     player.z += vz * dt;
     resolvePlayerCollisions();
 
+    // Гравитация при сходе за левый обрыв + безопасный возврат на трассу
+    const groundY = getTerrainHeight(player.x, player.z);
+    if (groundY < -0.25 || player.y < -0.05) {
+      player.vy -= 26.0 * dt;
+      player.y += player.vy * dt;
+      if (player.y < groundY) {
+        player.y = groundY;
+        player.vy = 0;
+      }
+      if (player.y <= -16.0) {
+        const safeRoad = findNearestRoadSample(player.x, player.z, player.lastRoadIdx);
+        player.x = safeRoad.x;
+        player.z = safeRoad.z;
+        player.y = 0;
+        player.vy = 0;
+        player.yaw = safeRoad.rotY;
+        camState.shake = 0.14;
+        looped = true;
+        showHint('ОБРЫВ! ВОЗВРАТ НА ТРАССУ', 2600);
+      }
+    } else {
+      player.y = 0;
+      player.vy = 0;
+    }
+
     const speedRatio = player.walkSpeed / walkMax;
     const targetBob = speedRatio > 0.05 ? Math.sin(player.walkPhase) * 0.055 * speedRatio : 0;
     camState.bobY += (targetBob - camState.bobY) * (1 - Math.exp(-12 * dt));
+    camState.shake *= Math.exp(-8.5 * dt);
+    const walkShakeY = (Math.random() - 0.5) * camState.shake;
 
-    camera.position.set(player.x, 1.66 + camState.bobY, player.z);
+    camera.position.set(player.x, player.y + 1.66 + camState.bobY + walkShakeY, player.z);
     camera.rotation.set(player.pitch, player.yaw, 0);
 
     focusX = player.x;
@@ -190,7 +218,34 @@ function animate(now) {
 
     resolveCarCollisions(car);
 
-    car.mesh.position.set(car.x, 0, car.z);
+    // Гравитация при вылете машины за левый обрыв + безопасный возврат на трассу
+    const carGroundY = getTerrainHeight(car.x, car.z);
+    if (carGroundY < -0.25 || car.y < -0.05) {
+      car.vy -= 26.0 * dt;
+      car.y += car.vy * dt;
+      if (car.y < carGroundY) {
+        car.y = carGroundY;
+        car.vy = 0;
+      }
+      if (car.y <= -16.0) {
+        const safeRoad = findNearestRoadSample(car.x, car.z, player.lastRoadIdx);
+        car.x = safeRoad.x;
+        car.z = safeRoad.z;
+        car.y = 0;
+        car.vy = 0;
+        car.rotY = safeRoad.rotY;
+        car.speed = 0;
+        car.angVel = 0;
+        camState.shake = 0.16;
+        looped = true;
+        showHint('ОБРЫВ! МАШИНА ВОЗВРАЩЕНА НА ТРАССУ', 2800);
+      }
+    } else {
+      car.y = 0;
+      car.vy = 0;
+    }
+
+    car.mesh.position.set(car.x, car.y, car.z);
     car.mesh.rotation.y = car.rotY;
 
     steeringWheel.rotation.z = car.steerAngle * 1.15;
@@ -238,6 +293,7 @@ function animate(now) {
     camera.rotation.set(camState.pitch, camState.lookYaw, camState.roll);
 
     player.x = car.x;
+    player.y = car.y;
     player.z = car.z;
     focusX = car.x;
     focusZ = car.z;
@@ -275,6 +331,8 @@ function animate(now) {
   if (player.mode === 'car' && player.carIdx >= 0 && nearRoad.i >= roadSamples.length - 8) {
     const car = cars[player.carIdx];
     car.x = 0;
+    car.y = 0;
+    car.vy = 0;
     car.z = -16;
     car.rotY = 0;
     car.mesh.position.set(car.x, 0, car.z);
