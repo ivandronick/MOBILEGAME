@@ -5,13 +5,13 @@ import { GAME_CONSTANTS, envLightSources, boxColliders } from './state.js';
 
 export const scene = new THREE.Scene();
 scene.background = new THREE.Color(GAME_CONSTANTS.FOG_COLOR);
-scene.fog = new THREE.FogExp2(GAME_CONSTANTS.FOG_COLOR, 0.020);
+scene.fog = new THREE.FogExp2(GAME_CONSTANTS.FOG_COLOR, 0.0165);
 
 export const camera = new THREE.PerspectiveCamera(
   72,
   window.innerWidth / window.innerHeight,
   0.08,
-  160
+  220
 );
 camera.rotation.order = 'YXZ';
 scene.add(camera);
@@ -38,7 +38,7 @@ document.body.appendChild(renderer.domElement);
 
 // Базовое освещение и луна
 scene.add(new THREE.AmbientLight(0x3a5075, 0.68));
-const moonLight = new THREE.DirectionalLight(0x8eb3e8, 0.44);
+const moonLight = new THREE.DirectionalLight(0x8eb3e8, 0.46);
 moonLight.position.set(28, 52, 22);
 scene.add(moonLight);
 
