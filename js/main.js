@@ -2,10 +2,10 @@
 // ГЛАВНЫЙ ИГРОВОЙ ЦИКЛ И СБОРКА МОДУЛЕЙ
 // ==========================================
 import { GAME_CONSTANTS, player, camState, input, cars, netState } from './state.js';
-import { scene, camera, renderer, moonDisc, updateEnvLightPool } from './engine.js';
+import { scene, camera, renderer, moonDisc, updateEnvLightPool, localToWorld } from './engine.js';
 import { roadSamples, gasSample, findNearestRoadSample } from './road.js';
 import { initWorldLocations, worldLocations } from './world-locations.js';
-import { getTerrainHeight } from './location-ridge.js';
+import { getTerrainHeight, getTerrainSurface } from './location-ridge.js';
 import { initEnvironment, updateWeather } from './world-environment.js';
 import {
   initVehicles,
@@ -117,15 +117,25 @@ function animate(now) {
     player.z += vz * dt;
     resolvePlayerCollisions();
 
-    // Гравитация при сходе за левый обрыв + безопасный возврат на трассу
-    const groundY = getTerrainHeight(player.x, player.z);
-    if (groundY < -0.25 || player.y < -0.05) {
+    // Точная физика края обрыва по реальному треугольнику меша + соскальзывание по крутому склону
+    const surf = getTerrainSurface(player.x, player.z);
+    if (surf.y < -0.14 || player.y < -0.04) {
       player.vy -= 26.0 * dt;
       player.y += player.vy * dt;
-      if (player.y < groundY) {
-        player.y = groundY;
-        player.vy = 0;
+
+      if (player.y <= surf.y) {
+        player.y = surf.y;
+        if (surf.ny < 0.78) {
+          // Крутой скальный склон обрыва — персонаж соскальзывает вниз и не может идти обратно вверх
+          const slide = (1 - surf.ny) * 14.5;
+          player.x += surf.nx * slide * dt;
+          player.z += surf.nz * slide * dt;
+          player.vy = Math.min(player.vy, -3.5);
+        } else {
+          player.vy = 0;
+        }
       }
+
       if (player.y <= -16.0) {
         const safeRoad = findNearestRoadSample(player.x, player.z, player.lastRoadIdx);
         player.x = safeRoad.x;
@@ -138,7 +148,7 @@ function animate(now) {
         showHint('ОБРЫВ! ВОЗВРАТ НА ТРАССУ', 2600);
       }
     } else {
-      player.y = 0;
+      player.y = surf.y;
       player.vy = 0;
     }
 
@@ -176,13 +186,16 @@ function animate(now) {
     const accel = car.isSUV ? 13.5 : 15.0;
     const maxSpeed = car.isSUV ? 26 : 29;
 
-    if (player.fuel <= 0) {
-      input.gas = false;
+    const preSurf = getTerrainSurface(car.x, car.z);
+    const fallingBeforeMove = car.y < -0.12 || preSurf.y < -0.22;
+
+    if (player.fuel <= 0 || fallingBeforeMove) {
+      if (player.fuel <= 0) input.gas = false;
       if (input.brake) {
         car.speed *= Math.max(0, 1 - 4.2 * dt);
         if (Math.abs(car.speed) < 0.05) car.speed = 0;
       } else {
-        car.speed *= Math.max(0, 1 - 1.15 * dt);
+        car.speed *= Math.max(0, 1 - (fallingBeforeMove ? 1.8 : 1.15) * dt);
         if (Math.abs(car.speed) < 0.03) car.speed = 0;
       }
     } else {
@@ -206,7 +219,7 @@ function animate(now) {
     car.steerAngle += (targetSteer - car.steerAngle) * (1 - Math.exp(-11.0 * dt));
 
     car.angVel = 0;
-    if (Math.abs(car.speed) > 0.2) {
+    if (Math.abs(car.speed) > 0.2 && !fallingBeforeMove) {
       const dir = car.speed >= 0 ? 1 : -1;
       const turnScale = Math.min(1, Math.abs(car.speed) / 5.5);
       car.angVel = car.steerAngle * 1.44 * dir * turnScale;
@@ -218,21 +231,62 @@ function animate(now) {
 
     resolveCarCollisions(car);
 
-    // Гравитация при вылете машины за левый обрыв + безопасный возврат на трассу
-    const carGroundY = getTerrainHeight(car.x, car.z);
-    if (carGroundY < -0.25 || car.y < -0.05) {
+    // Точная 4-колёсная проверка контакта с краем обрыва (исключает "езду по воздуху")
+    const wFL = localToWorld(car.x, car.z, car.rotY, -0.92, -1.32);
+    const wFR = localToWorld(car.x, car.z, car.rotY,  0.92, -1.32);
+    const wRL = localToWorld(car.x, car.z, car.rotY, -0.92,  1.32);
+    const wRR = localToWorld(car.x, car.z, car.rotY,  0.92,  1.32);
+
+    const yFL = getTerrainHeight(wFL.x, wFL.z);
+    const yFR = getTerrainHeight(wFR.x, wFR.z);
+    const yRL = getTerrainHeight(wRL.x, wRL.z);
+    const yRR = getTerrainHeight(wRR.x, wRR.z);
+    const centerSurf = getTerrainSurface(car.x, car.z);
+
+    let dropWheels = 0;
+    if (yFL < -0.22) dropWheels++;
+    if (yFR < -0.22) dropWheels++;
+    if (yRL < -0.22) dropWheels++;
+    if (yRR < -0.22) dropWheels++;
+
+    const frontY = (yFL + yFR) * 0.5;
+    const rearY  = (yRL + yRR) * 0.5;
+    const leftY  = (yFL + yRL) * 0.5;
+    const rightY = (yFR + yRR) * 0.5;
+    const avgWheelY = (yFL + yFR + yRL + yRR) * 0.25;
+    const supportY = Math.min(centerSurf.y, avgWheelY);
+
+    const targetCarPitch = Math.max(-0.68, Math.min(0.68, Math.atan2(frontY - rearY, 2.64)));
+    const targetCarRoll  = Math.max(-0.68, Math.min(0.68, Math.atan2(rightY - leftY, 1.84)));
+    const tiltSmooth = 1 - Math.exp(-9.0 * dt);
+
+    const overCliff = dropWheels >= 2 || centerSurf.y < -0.18 || car.y < -0.05;
+    if (overCliff) {
       car.vy -= 26.0 * dt;
       car.y += car.vy * dt;
-      if (car.y < carGroundY) {
-        car.y = carGroundY;
-        car.vy = 0;
+      car.pitch += (targetCarPitch - car.pitch) * tiltSmooth;
+      car.roll  += (targetCarRoll  - car.roll)  * tiltSmooth;
+
+      if (car.y <= supportY) {
+        car.y = supportY;
+        if (centerSurf.ny < 0.80) {
+          const slide = (1 - centerSurf.ny) * 16.5;
+          car.x += centerSurf.nx * slide * dt;
+          car.z += centerSurf.nz * slide * dt;
+          car.vy = Math.min(car.vy, -4.0);
+        } else {
+          car.vy = 0;
+        }
       }
+
       if (car.y <= -16.0) {
         const safeRoad = findNearestRoadSample(car.x, car.z, player.lastRoadIdx);
         car.x = safeRoad.x;
         car.z = safeRoad.z;
         car.y = 0;
         car.vy = 0;
+        car.pitch = 0;
+        car.roll = 0;
         car.rotY = safeRoad.rotY;
         car.speed = 0;
         car.angVel = 0;
@@ -241,12 +295,15 @@ function animate(now) {
         showHint('ОБРЫВ! МАШИНА ВОЗВРАЩЕНА НА ТРАССУ', 2800);
       }
     } else {
-      car.y = 0;
+      // Даже если свесилось 1 колесо — кузов сразу чувствует крен к пропасти
+      car.y = Math.min(0, supportY);
       car.vy = 0;
+      car.pitch += ((dropWheels > 0 ? targetCarPitch * 0.45 : 0) - car.pitch) * tiltSmooth;
+      car.roll  += ((dropWheels > 0 ? targetCarRoll  * 0.45 : 0) - car.roll)  * tiltSmooth;
     }
 
     car.mesh.position.set(car.x, car.y, car.z);
-    car.mesh.rotation.y = car.rotY;
+    car.mesh.rotation.set(car.pitch, car.rotY, car.roll);
 
     steeringWheel.rotation.z = car.steerAngle * 1.15;
     for (const fp of car.frontPivots) fp.rotation.y = car.steerAngle * 0.44;
@@ -333,10 +390,12 @@ function animate(now) {
     car.x = 0;
     car.y = 0;
     car.vy = 0;
+    car.pitch = 0;
+    car.roll = 0;
     car.z = -16;
     car.rotY = 0;
     car.mesh.position.set(car.x, 0, car.z);
-    car.mesh.rotation.y = 0;
+    car.mesh.rotation.set(0, 0, 0);
     player.lastRoadIdx = 8;
     player.visitedGasStation = false;
     looped = true;
@@ -403,7 +462,7 @@ function animate(now) {
         c.rotY += dRot * rotSmooth;
 
         c.mesh.position.set(c.x, 0, c.z);
-        c.mesh.rotation.y = c.rotY;
+        c.mesh.rotation.set(0, c.rotY, 0);
 
         const ws = (c.speed * dt) / (c.isSUV ? 0.36 : 0.32);
         for (const wm of c.wheelMeshes) wm.rotation.x -= ws;
