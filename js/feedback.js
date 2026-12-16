@@ -116,6 +116,15 @@ export function feedbackCollision(impactSpeed) {
   playTone(185, 52, 0.05 + norm * 0.04, peak * 0.42, 'triangle');
 }
 
+// 4) Глухой удар при падении с обрыва перед возвратом на трассу
+export function feedbackFallImpact() {
+  vibrateSafe([45, 35, 65]);
+  playTone(95, 26, 0.34, 0.16, 'sine');
+  setTimeout(() => {
+    playTone(68, 22, 0.28, 0.11, 'triangle');
+  }, 90);
+}
+
 // ==========================================
 // ЗВУКИ ДЛЯ РАДИО, КЛЮЧЕЙ, ДВЕРЕЙ, ТОПЛИВА И ЩИТКА
 // ==========================================
