@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>WINTER DRIVE 98</title>
-  <link rel="stylesheet" href="css/style.css?v=8" />
+  <link rel="stylesheet" href="css/style.css?v=9" />
 </head>
 <body>
 
@@ -64,6 +64,9 @@
     <div id="eyelid-bottom" class="eyelid"></div>
   </div>
 
+  <!-- Плавное затемнение экрана при падении с обрыва -->
+  <div id="fall-fade" style="position:fixed;inset:0;background:#020409;opacity:0;pointer-events:none;z-index:41;will-change:opacity;"></div>
+
   <!-- Субтитры мыслей персонажа / сюжета -->
   <div id="story-subtitle"></div>
 
@@ -94,7 +97,7 @@
   <!-- Меню подключения -->
   <div id="lobby">
     <h1>WINTER DRIVE 98</h1>
-    <p>PS1 ONLINE • V8 (RIDGE &amp; COLLISION)</p>
+    <p>PS1 ONLINE • V9 (CLIFF FENCE &amp; SMOOTH FALL)</p>
     <div class="panel">
       <select id="server-select">
         <option value="wss://broker.hivemq.com:8884/mqtt">СЕРВЕР 1 (HiveMQ — быстрый)</option>
@@ -159,6 +162,6 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/5.17.0/mqtt.min.js"></script>
 
   <!-- Точка входа игры -->
-  <script type="module" src="js/main.js?v=8"></script>
+  <script type="module" src="js/main.js?v=9"></script>
 </body>
 </html>
