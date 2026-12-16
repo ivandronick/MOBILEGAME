@@ -30,7 +30,7 @@ import {
 import { sendMyState, initNetwork } from './network.js';
 import { initControls } from './controls.js';
 import { updateInteractions } from './interactions.js';
-import { feedbackFuelEmpty } from './feedback.js';
+import { feedbackFuelEmpty, feedbackFallImpact } from './feedback.js';
 
 // Инициализация мира и сети
 initWorldLocations();
@@ -39,6 +39,73 @@ initVehicles();
 initCabinTrail();
 initControls();
 initNetwork();
+
+const fallFadeEl = document.getElementById('fall-fade');
+
+// Состояние плавного падения с обрыва и респавна с затемнением
+const fallState = {
+  active: false,
+  phase: 'none', // 'none' | 'falling' | 'fading_out' | 'holding' | 'fading_in'
+  fadeAlpha: 0,
+  fallTimer: 0,
+  holdTimer: 0,
+  fallVx: 0,
+  fallVz: 0,
+  camPitchBias: 0,
+  camRollBias: 0,
+  safeRoadIdx: 0
+};
+
+function setFallFadeVisual(alpha) {
+  if (fallFadeEl) {
+    fallFadeEl.style.opacity = Math.max(0, Math.min(1, alpha)).toFixed(3);
+  }
+}
+
+function respawnToLastSafeRoad() {
+  const safeIdx = Math.max(0, Math.min(roadSamples.length - 1, fallState.safeRoadIdx));
+  const safeRoad = roadSamples[safeIdx];
+
+  if (player.mode === 'car' && player.carIdx >= 0) {
+    const car = cars[player.carIdx];
+    car.x = safeRoad.x;
+    car.z = safeRoad.z;
+    car.y = 0;
+    car.vy = 0;
+    car.pitch = 0;
+    car.roll = 0;
+    car.rotY = safeRoad.rotY;
+    car.speed = 0;
+    car.angVel = 0;
+    car.steerAngle = 0;
+    car.mesh.position.set(car.x, 0, car.z);
+    car.mesh.rotation.set(0, car.rotY, 0);
+
+    player.x = car.x;
+    player.y = 0;
+    player.vy = 0;
+    player.z = car.z;
+    showHint('ОБРЫВ • ВОЗВРАТ МАШИНЫ НА ТРАССУ', 2800);
+  } else {
+    player.x = safeRoad.x;
+    player.z = safeRoad.z;
+    player.y = 0;
+    player.vy = 0;
+    player.yaw = safeRoad.rotY;
+    player.pitch = -0.04;
+    showHint('ОБРЫВ • ВОЗВРАТ НА ТРАССУ', 2600);
+  }
+
+  fallState.active = false;
+  fallState.fallTimer = 0;
+  fallState.fallVx = 0;
+  fallState.fallVz = 0;
+  fallState.camPitchBias = 0;
+  fallState.camRollBias = 0;
+  camState.shake = 0.09;
+  input.gas = false;
+  input.brake = false;
+}
 
 let totalTime = 0;
 let lastTime = performance.now();
@@ -76,6 +143,8 @@ function animate(now) {
   let looped = false;
   let speedLabel = 'ПЕШКОМ';
 
+  const inputLocked = fallState.phase === 'fading_out' || fallState.phase === 'holding';
+
   // ---------- РЕЖИМ: ВСТУПЛЕНИЕ С РАДИО ----------
   if (player.mode === 'intro') {
     camera.position.set(player.x, 1.66, player.z);
@@ -85,11 +154,11 @@ function animate(now) {
 
   // ---------- РЕЖИМ: ПЕШКОМ (АНАЛОГОВЫЙ ДЖОЙСТИК) ----------
   else if (player.mode === 'walk') {
-    const keyF = (input.wFwd ? 1 : 0) - (input.wBack ? 1 : 0);
-    const keyS = (input.wRight ? 1 : 0) - (input.wLeft ? 1 : 0);
+    const keyF = inputLocked ? 0 : (input.wFwd ? 1 : 0) - (input.wBack ? 1 : 0);
+    const keyS = inputLocked ? 0 : (input.wRight ? 1 : 0) - (input.wLeft ? 1 : 0);
 
-    const moveF = keyF !== 0 ? keyF : -input.joyWalkY;
-    const moveS = keyS !== 0 ? keyS : input.joyWalkX;
+    const moveF = inputLocked ? 0 : (keyF !== 0 ? keyF : -input.joyWalkY);
+    const moveS = inputLocked ? 0 : (keyS !== 0 ? keyS : input.joyWalkX);
     const walkMax = 5.4;
 
     let vx = 0;
@@ -108,58 +177,100 @@ function animate(now) {
       vz = (-cosY * mf - sinY * ms) * currentSpeed;
 
       player.walkSpeed = currentSpeed;
-      player.walkPhase += dt * (4.5 + 5.0 * clampedMag);
+      if (!fallState.active) {
+        player.walkPhase += dt * (4.5 + 5.0 * clampedMag);
+      }
     } else {
       player.walkSpeed = 0;
     }
 
-    player.x += vx * dt;
-    player.z += vz * dt;
-    resolvePlayerCollisions();
+    if (fallState.phase !== 'holding') {
+      const preSurf = getTerrainSurface(player.x, player.z);
+      const isStartingFall = preSurf.y < -0.10 || player.y < -0.06 || fallState.active;
 
-    // Точная физика края обрыва по реальному треугольнику меша + соскальзывание по крутому склону
-    const surf = getTerrainSurface(player.x, player.z);
-    if (surf.y < -0.14 || player.y < -0.04) {
-      player.vy -= 26.0 * dt;
-      player.y += player.vy * dt;
+      if (isStartingFall) {
+        if (!fallState.active) {
+          fallState.active = true;
+          fallState.phase = 'falling';
+          fallState.fallTimer = 0;
+          fallState.fallVx = vx;
+          fallState.fallVz = vz;
+        }
+        fallState.fallTimer += dt;
 
-      if (player.y <= surf.y) {
-        player.y = surf.y;
-        if (surf.ny < 0.78) {
-          // Крутой скальный склон обрыва — персонаж соскальзывает вниз и не может идти обратно вверх
-          const slide = (1 - surf.ny) * 14.5;
-          player.x += surf.nx * slide * dt;
-          player.z += surf.nz * slide * dt;
-          player.vy = Math.min(player.vy, -3.5);
+        // Сохраняем плавную горизонтальную инерцию с мягким сопротивлением воздуха
+        const airDrag = Math.exp(-1.05 * dt);
+        fallState.fallVx = fallState.fallVx * airDrag + vx * 0.22 * dt;
+        fallState.fallVz = fallState.fallVz * airDrag + vz * 0.22 * dt;
+
+        player.x += fallState.fallVx * dt;
+        player.z += fallState.fallVz * dt;
+        resolvePlayerCollisions();
+
+        // Плавная гравитация с мягким пределом скорости падения
+        player.vy = Math.max(-22.0, player.vy - 14.0 * dt);
+        player.y += player.vy * dt;
+
+        const surf = getTerrainSurface(player.x, player.z);
+        if (player.y <= surf.y) {
+          player.y = surf.y;
+          if (surf.ny < 0.84) {
+            // Плавное скольжение по крутой скале без рывков
+            const slideAccel = (1 - surf.ny) * 11.5;
+            fallState.fallVx += surf.nx * slideAccel * dt;
+            fallState.fallVz += surf.nz * slideAccel * dt;
+            const alongSlope = Math.min(0, player.vy * 0.88);
+            player.vy = alongSlope;
+          } else {
+            player.vy = 0;
+          }
+        }
+
+        // Нарастающая мягкая тряска и плавный наклон взгляда в пропасть
+        const fallSpeed = Math.abs(player.vy);
+        camState.shake = Math.max(camState.shake, Math.min(0.062, fallSpeed * 0.0028));
+        const biasSmooth = 1 - Math.exp(-3.2 * dt);
+        fallState.camPitchBias += (-0.28 - fallState.camPitchBias) * biasSmooth;
+        fallState.camRollBias += (Math.sin(fallState.fallTimer * 2.2) * 0.08 - fallState.camRollBias) * biasSmooth;
+
+        if (fallState.phase === 'falling' && (player.y <= -10.5 || fallState.fallTimer >= 1.55)) {
+          fallState.phase = 'fading_out';
+        }
+      } else {
+        player.x += vx * dt;
+        player.z += vz * dt;
+        resolvePlayerCollisions();
+
+        const surf = getTerrainSurface(player.x, player.z);
+        if (surf.y < -0.10) {
+          // Только что перешагнули бровку — запускаем плавное падение без резкого скачка
+          fallState.active = true;
+          fallState.phase = 'falling';
+          fallState.fallTimer = 0;
+          fallState.fallVx = vx;
+          fallState.fallVz = vz;
         } else {
+          player.y += (surf.y - player.y) * (1 - Math.exp(-16 * dt));
           player.vy = 0;
+          fallState.fallVx = vx;
+          fallState.fallVz = vz;
+          const biasReset = 1 - Math.exp(-6.0 * dt);
+          fallState.camPitchBias *= (1 - biasReset);
+          fallState.camRollBias *= (1 - biasReset);
         }
       }
-
-      if (player.y <= -16.0) {
-        const safeRoad = findNearestRoadSample(player.x, player.z, player.lastRoadIdx);
-        player.x = safeRoad.x;
-        player.z = safeRoad.z;
-        player.y = 0;
-        player.vy = 0;
-        player.yaw = safeRoad.rotY;
-        camState.shake = 0.14;
-        looped = true;
-        showHint('ОБРЫВ! ВОЗВРАТ НА ТРАССУ', 2600);
-      }
-    } else {
-      player.y = surf.y;
-      player.vy = 0;
     }
 
-    const speedRatio = player.walkSpeed / walkMax;
+    const speedRatio = fallState.active ? 0 : player.walkSpeed / walkMax;
     const targetBob = speedRatio > 0.05 ? Math.sin(player.walkPhase) * 0.055 * speedRatio : 0;
     camState.bobY += (targetBob - camState.bobY) * (1 - Math.exp(-12 * dt));
-    camState.shake *= Math.exp(-8.5 * dt);
+    camState.shake *= Math.exp(-7.5 * dt);
+    const walkShakeX = (Math.random() - 0.5) * camState.shake;
     const walkShakeY = (Math.random() - 0.5) * camState.shake;
 
-    camera.position.set(player.x, player.y + 1.66 + camState.bobY + walkShakeY, player.z);
-    camera.rotation.set(player.pitch, player.yaw, 0);
+    const finalPitch = Math.max(-Math.PI * 0.49, Math.min(Math.PI * 0.49, player.pitch + fallState.camPitchBias));
+    camera.position.set(player.x + walkShakeX, player.y + 1.66 + camState.bobY + walkShakeY, player.z);
+    camera.rotation.set(finalPitch, player.yaw, fallState.camRollBias);
 
     focusX = player.x;
     focusZ = player.z;
@@ -168,11 +279,13 @@ function animate(now) {
 
     let bestIdx = -1;
     let bestDist = 4.0;
-    for (let i = 0; i < cars.length; i++) {
-      const d = Math.hypot(cars[i].x - player.x, cars[i].z - player.z);
-      if (d < bestDist) {
-        bestDist = d;
-        bestIdx = i;
+    if (!fallState.active) {
+      for (let i = 0; i < cars.length; i++) {
+        const d = Math.hypot(cars[i].x - player.x, cars[i].z - player.z);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
       }
     }
     updateEnterButton(bestIdx, bestIdx >= 0 ? cars[bestIdx] : null);
@@ -187,119 +300,122 @@ function animate(now) {
     const maxSpeed = car.isSUV ? 26 : 29;
 
     const preSurf = getTerrainSurface(car.x, car.z);
-    const fallingBeforeMove = car.y < -0.12 || preSurf.y < -0.22;
+    const fallingBeforeMove = fallState.active || car.y < -0.10 || preSurf.y < -0.20;
 
-    if (player.fuel <= 0 || fallingBeforeMove) {
-      if (player.fuel <= 0) input.gas = false;
-      if (input.brake) {
-        car.speed *= Math.max(0, 1 - 4.2 * dt);
-        if (Math.abs(car.speed) < 0.05) car.speed = 0;
-      } else {
-        car.speed *= Math.max(0, 1 - (fallingBeforeMove ? 1.8 : 1.15) * dt);
-        if (Math.abs(car.speed) < 0.03) car.speed = 0;
-      }
-    } else {
-      if (input.gas) car.speed += accel * dt;
-      else if (input.brake) car.speed -= accel * 1.45 * dt;
-      else car.speed *= Math.max(0, 1 - 1.15 * dt);
-    }
-
-    car.speed = Math.max(-8.5, Math.min(maxSpeed, car.speed));
-    car.braking = input.brake;
-
-    const keySteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
-    let targetSteer = 0;
-    if (keySteer !== 0) {
-      targetSteer = keySteer;
-    } else if (input.joySteerX !== 0) {
-      const ax = Math.abs(input.joySteerX);
-      targetSteer = -Math.sign(input.joySteerX) * Math.pow(ax, 1.15);
-    }
-
-    car.steerAngle += (targetSteer - car.steerAngle) * (1 - Math.exp(-11.0 * dt));
-
-    car.angVel = 0;
-    if (Math.abs(car.speed) > 0.2 && !fallingBeforeMove) {
-      const dir = car.speed >= 0 ? 1 : -1;
-      const turnScale = Math.min(1, Math.abs(car.speed) / 5.5);
-      car.angVel = car.steerAngle * 1.44 * dir * turnScale;
-      car.rotY += car.angVel * dt;
-    }
-
-    car.x -= Math.sin(car.rotY) * car.speed * dt;
-    car.z -= Math.cos(car.rotY) * car.speed * dt;
-
-    resolveCarCollisions(car);
-
-    // Точная 4-колёсная проверка контакта с краем обрыва (исключает "езду по воздуху")
-    const wFL = localToWorld(car.x, car.z, car.rotY, -0.92, -1.32);
-    const wFR = localToWorld(car.x, car.z, car.rotY,  0.92, -1.32);
-    const wRL = localToWorld(car.x, car.z, car.rotY, -0.92,  1.32);
-    const wRR = localToWorld(car.x, car.z, car.rotY,  0.92,  1.32);
-
-    const yFL = getTerrainHeight(wFL.x, wFL.z);
-    const yFR = getTerrainHeight(wFR.x, wFR.z);
-    const yRL = getTerrainHeight(wRL.x, wRL.z);
-    const yRR = getTerrainHeight(wRR.x, wRR.z);
-    const centerSurf = getTerrainSurface(car.x, car.z);
-
-    let dropWheels = 0;
-    if (yFL < -0.22) dropWheels++;
-    if (yFR < -0.22) dropWheels++;
-    if (yRL < -0.22) dropWheels++;
-    if (yRR < -0.22) dropWheels++;
-
-    const frontY = (yFL + yFR) * 0.5;
-    const rearY  = (yRL + yRR) * 0.5;
-    const leftY  = (yFL + yRL) * 0.5;
-    const rightY = (yFR + yRR) * 0.5;
-    const avgWheelY = (yFL + yFR + yRL + yRR) * 0.25;
-    const supportY = Math.min(centerSurf.y, avgWheelY);
-
-    const targetCarPitch = Math.max(-0.68, Math.min(0.68, Math.atan2(frontY - rearY, 2.64)));
-    const targetCarRoll  = Math.max(-0.68, Math.min(0.68, Math.atan2(rightY - leftY, 1.84)));
-    const tiltSmooth = 1 - Math.exp(-9.0 * dt);
-
-    const overCliff = dropWheels >= 2 || centerSurf.y < -0.18 || car.y < -0.05;
-    if (overCliff) {
-      car.vy -= 26.0 * dt;
-      car.y += car.vy * dt;
-      car.pitch += (targetCarPitch - car.pitch) * tiltSmooth;
-      car.roll  += (targetCarRoll  - car.roll)  * tiltSmooth;
-
-      if (car.y <= supportY) {
-        car.y = supportY;
-        if (centerSurf.ny < 0.80) {
-          const slide = (1 - centerSurf.ny) * 16.5;
-          car.x += centerSurf.nx * slide * dt;
-          car.z += centerSurf.nz * slide * dt;
-          car.vy = Math.min(car.vy, -4.0);
+    if (fallState.phase !== 'holding') {
+      if (player.fuel <= 0 || fallingBeforeMove || inputLocked) {
+        if (player.fuel <= 0) input.gas = false;
+        if (fallingBeforeMove) {
+          // В полёте машина плавно сохраняет инерцию вперёд, а не резко тормозит в воздухе
+          car.speed *= Math.exp(-0.85 * dt);
+        } else if (input.brake) {
+          car.speed *= Math.max(0, 1 - 4.2 * dt);
+          if (Math.abs(car.speed) < 0.05) car.speed = 0;
         } else {
-          car.vy = 0;
+          car.speed *= Math.max(0, 1 - 1.15 * dt);
+          if (Math.abs(car.speed) < 0.03) car.speed = 0;
         }
+      } else {
+        if (input.gas) car.speed += accel * dt;
+        else if (input.brake) car.speed -= accel * 1.45 * dt;
+        else car.speed *= Math.max(0, 1 - 1.15 * dt);
       }
 
-      if (car.y <= -16.0) {
-        const safeRoad = findNearestRoadSample(car.x, car.z, player.lastRoadIdx);
-        car.x = safeRoad.x;
-        car.z = safeRoad.z;
-        car.y = 0;
-        car.vy = 0;
-        car.pitch = 0;
-        car.roll = 0;
-        car.rotY = safeRoad.rotY;
-        car.speed = 0;
-        car.angVel = 0;
-        camState.shake = 0.16;
-        looped = true;
-        showHint('ОБРЫВ! МАШИНА ВОЗВРАЩЕНА НА ТРАССУ', 2800);
+      car.speed = Math.max(-8.5, Math.min(maxSpeed, car.speed));
+      car.braking = !inputLocked && input.brake;
+
+      const keySteer = inputLocked ? 0 : (input.left ? 1 : 0) - (input.right ? 1 : 0);
+      let targetSteer = 0;
+      if (keySteer !== 0) {
+        targetSteer = keySteer;
+      } else if (!inputLocked && input.joySteerX !== 0) {
+        const ax = Math.abs(input.joySteerX);
+        targetSteer = -Math.sign(input.joySteerX) * Math.pow(ax, 1.15);
       }
-    } else {
-      // Даже если свесилось 1 колесо — кузов сразу чувствует крен к пропасти
-      car.y = Math.min(0, supportY);
-      car.vy = 0;
-      car.pitch += ((dropWheels > 0 ? targetCarPitch * 0.45 : 0) - car.pitch) * tiltSmooth;
-      car.roll  += ((dropWheels > 0 ? targetCarRoll  * 0.45 : 0) - car.roll)  * tiltSmooth;
+
+      car.steerAngle += (targetSteer - car.steerAngle) * (1 - Math.exp(-11.0 * dt));
+
+      car.angVel = 0;
+      if (Math.abs(car.speed) > 0.2 && !fallingBeforeMove) {
+        const dir = car.speed >= 0 ? 1 : -1;
+        const turnScale = Math.min(1, Math.abs(car.speed) / 5.5);
+        car.angVel = car.steerAngle * 1.44 * dir * turnScale;
+        car.rotY += car.angVel * dt;
+      }
+
+      car.x -= Math.sin(car.rotY) * car.speed * dt;
+      car.z -= Math.cos(car.rotY) * car.speed * dt;
+
+      resolveCarCollisions(car);
+
+      // Точная 4-колёсная проверка контакта с краем обрыва
+      const wFL = localToWorld(car.x, car.z, car.rotY, -0.92, -1.32);
+      const wFR = localToWorld(car.x, car.z, car.rotY,  0.92, -1.32);
+      const wRL = localToWorld(car.x, car.z, car.rotY, -0.92,  1.32);
+      const wRR = localToWorld(car.x, car.z, car.rotY,  0.92,  1.32);
+
+      const yFL = getTerrainHeight(wFL.x, wFL.z);
+      const yFR = getTerrainHeight(wFR.x, wFR.z);
+      const yRL = getTerrainHeight(wRL.x, wRL.z);
+      const yRR = getTerrainHeight(wRR.x, wRR.z);
+      const centerSurf = getTerrainSurface(car.x, car.z);
+
+      let dropWheels = 0;
+      if (yFL < -0.20) dropWheels++;
+      if (yFR < -0.20) dropWheels++;
+      if (yRL < -0.20) dropWheels++;
+      if (yRR < -0.20) dropWheels++;
+
+      const frontY = (yFL + yFR) * 0.5;
+      const rearY  = (yRL + yRR) * 0.5;
+      const leftY  = (yFL + yRL) * 0.5;
+      const rightY = (yFR + yRR) * 0.5;
+      const avgWheelY = (yFL + yFR + yRL + yRR) * 0.25;
+      const supportY = Math.min(centerSurf.y, avgWheelY);
+
+      const targetCarPitch = Math.max(-0.62, Math.min(0.62, Math.atan2(frontY - rearY, 2.64)));
+      const targetCarRoll  = Math.max(-0.62, Math.min(0.62, Math.atan2(rightY - leftY, 1.84)));
+      const tiltSmooth = 1 - Math.exp(-4.8 * dt);
+
+      const overCliff = dropWheels >= 2 || centerSurf.y < -0.18 || car.y < -0.06 || fallState.active;
+      if (overCliff) {
+        if (!fallState.active) {
+          fallState.active = true;
+          fallState.phase = 'falling';
+          fallState.fallTimer = 0;
+        }
+        fallState.fallTimer += dt;
+
+        // Плавная гравитация и мягкое заваливание кузова в пропасть
+        car.vy = Math.max(-23.0, car.vy - 14.5 * dt);
+        car.y += car.vy * dt;
+        car.pitch += (targetCarPitch - car.pitch) * tiltSmooth;
+        car.roll  += (targetCarRoll  - car.roll)  * tiltSmooth;
+
+        if (car.y <= supportY) {
+          car.y = supportY;
+          if (centerSurf.ny < 0.84) {
+            const slide = (1 - centerSurf.ny) * 12.0;
+            car.x += centerSurf.nx * slide * dt;
+            car.z += centerSurf.nz * slide * dt;
+            car.vy = Math.min(0, car.vy * 0.88);
+          } else {
+            car.vy = 0;
+          }
+        }
+
+        camState.shake = Math.max(camState.shake, Math.min(0.072, Math.abs(car.vy) * 0.0032));
+
+        if (fallState.phase === 'falling' && (car.y <= -10.5 || fallState.fallTimer >= 1.55)) {
+          fallState.phase = 'fading_out';
+        }
+      } else {
+        const ySmooth = 1 - Math.exp(-12.0 * dt);
+        car.y += (Math.min(0, supportY) - car.y) * ySmooth;
+        car.vy = 0;
+        car.pitch += ((dropWheels > 0 ? targetCarPitch * 0.45 : 0) - car.pitch) * tiltSmooth;
+        car.roll  += ((dropWheels > 0 ? targetCarRoll  * 0.45 : 0) - car.roll)  * tiltSmooth;
+      }
     }
 
     car.mesh.position.set(car.x, car.y, car.z);
@@ -342,7 +458,7 @@ function animate(now) {
 
     if (input.lookTouchId === null) camState.lookYaw *= Math.exp(-6.0 * dt);
 
-    camState.shake *= Math.exp(-8.5 * dt);
+    camState.shake *= Math.exp(-7.5 * dt);
     const shakeX = (Math.random() - 0.5) * camState.shake;
     const shakeY = (Math.random() - 0.5) * camState.shake;
 
@@ -359,9 +475,49 @@ function animate(now) {
     speedLabel = Math.round(Math.abs(car.speed) * 3.6) + ' КМ/Ч';
   }
 
-  // Прогресс вдоль сплайновой трассы и расход топлива до 0.90 км (за 100 м до АЗС)
+  // ---------- ПЛАВНЫЙ FADE-ОVERLAY ПРИ ПАДЕНИИ И ВОЗВРАТ НА ПОСЛЕДНЮЮ БЕЗОПАСНУЮ ТОЧКУ ----------
+  const activeY = (player.mode === 'car' && player.carIdx >= 0) ? cars[player.carIdx].y : player.y;
+
+  if (fallState.phase === 'falling') {
+    // По мере падения в туман экран начинает мягко темнеть ещё до основного затемнения
+    const depthAlpha = Math.max(0, Math.min(0.32, (-activeY - 2.5) / 26.0));
+    fallState.fadeAlpha += (depthAlpha - fallState.fadeAlpha) * (1 - Math.exp(-6.0 * dt));
+    setFallFadeVisual(fallState.fadeAlpha);
+  } else if (fallState.phase === 'fading_out') {
+    fallState.fadeAlpha = Math.min(1, fallState.fadeAlpha + dt * 1.45);
+    setFallFadeVisual(fallState.fadeAlpha);
+    if (fallState.fadeAlpha >= 1) {
+      feedbackFallImpact();
+      respawnToLastSafeRoad();
+      focusX = player.x;
+      focusZ = player.z;
+      looped = true;
+      fallState.phase = 'holding';
+      fallState.holdTimer = 0.28;
+    }
+  } else if (fallState.phase === 'holding') {
+    fallState.holdTimer -= dt;
+    setFallFadeVisual(1);
+    if (fallState.holdTimer <= 0) {
+      fallState.phase = 'fading_in';
+    }
+  } else if (fallState.phase === 'fading_in') {
+    fallState.fadeAlpha = Math.max(0, fallState.fadeAlpha - dt * 1.25);
+    setFallFadeVisual(fallState.fadeAlpha);
+    if (fallState.fadeAlpha <= 0) {
+      fallState.phase = 'none';
+    }
+  } else if (fallState.fadeAlpha > 0) {
+    fallState.fadeAlpha = Math.max(0, fallState.fadeAlpha - dt * 2.0);
+    setFallFadeVisual(fallState.fadeAlpha);
+  }
+
+  // Прогресс вдоль сплайновой трассы, запоминание безопасной точки и расход топлива до 0.90 км
   const nearRoad = findNearestRoadSample(focusX, focusZ, player.lastRoadIdx);
   player.lastRoadIdx = nearRoad.i;
+  if (!fallState.active && fallState.phase === 'none' && activeY >= -0.05) {
+    fallState.safeRoadIdx = nearRoad.i;
+  }
   updateHUD(speedLabel, nearRoad.s / 1000);
 
   if (player.mode === 'car' && !player.storyFlags.carRefueled) {
@@ -397,6 +553,7 @@ function animate(now) {
     car.mesh.position.set(car.x, 0, car.z);
     car.mesh.rotation.set(0, 0, 0);
     player.lastRoadIdx = 8;
+    fallState.safeRoadIdx = 8;
     player.visitedGasStation = false;
     looped = true;
     showHint('НОВЫЙ КРУГ ТРАССЫ');
