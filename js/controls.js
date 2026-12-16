@@ -4,6 +4,7 @@
 import { player, camState, input, cars, netState, uiState } from './state.js';
 import { scene, camera, renderer } from './engine.js';
 import { fpInterior, updateCarLightsVisual, resolvePlayerCollisions } from './vehicles.js';
+import { getTerrainHeight } from './location-ridge.js';
 import { uiRefs, showHint, setControlsMode } from './ui.js';
 import { sendMyState, sendCarPark } from './network.js';
 import { triggerCurrentInteraction } from './interactions.js';
@@ -95,6 +96,11 @@ export function exitCar() {
   player.pitch = 0;
 
   resolvePlayerCollisions();
+
+  // Синхронизируем высоту выхода с реальной поверхностью, чтобы не зависать над обрывом
+  const exitGroundY = getTerrainHeight(player.x, player.z);
+  player.y = Math.min(car.y, exitGroundY > -0.15 ? exitGroundY : car.y);
+  player.vy = car.vy || 0;
 
   scene.add(camera);
   setControlsMode('walk');
