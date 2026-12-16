@@ -61,6 +61,7 @@ export function createCharacterMesh(jacketHex) {
 
 function createDetailedCar(cfg, index) {
   const group = new THREE.Group();
+  group.rotation.order = 'YXZ';
   group.position.set(cfg.x, 0, cfg.z);
 
   const paintMat = new THREE.MeshLambertMaterial({ color: cfg.color, flatShading: true });
@@ -227,6 +228,8 @@ function createDetailedCar(cfg, index) {
     vy: 0,
     z: cfg.z,
     rotY: 0,
+    pitch: 0,
+    roll: 0,
     speed: 0,
     angVel: 0,
     steerAngle: 0,
@@ -385,7 +388,7 @@ export function resolveCarCollisions(car) {
   let spheres = getCarSpheres(car);
   for (let i = 0; i < nearby.length; i++) {
     const t = nearby[i];
-    if (Math.abs(t.z - car.z) > 6 || Math.abs(t.x - car.x) > 6) continue;
+    if (Math.abs(t.z - car.z) > 8 || Math.abs(t.x - car.x) > 8) continue;
     for (const sp of spheres) {
       const hit = circleVsCirclePush(sp.x, sp.z, sp.r, t.x, t.z, t.r);
       if (hit) {
@@ -422,13 +425,18 @@ export function resolveCarCollisions(car) {
     }
   }
 
-  // Коллизия с каменной стеной горного хребта справа
-  for (const sp of spheres) {
-    const wallHit = resolveMountainWallCollision(sp.x, sp.z, sp.r + 0.6);
-    if (wallHit) {
-      applyHit(wallHit);
-      spheres = getCarSpheres(car);
+  // Точная 2-проходная коллизия с визуальной скалой горного хребта справа
+  for (let pass = 0; pass < 2; pass++) {
+    let anyHit = false;
+    spheres = getCarSpheres(car);
+    for (const sp of spheres) {
+      const wallHit = resolveMountainWallCollision(sp.x, sp.z, sp.r + 0.22);
+      if (wallHit) {
+        applyHit(wallHit);
+        anyHit = true;
+      }
     }
+    if (!anyHit) break;
   }
 
   if (maxImpact > 2.2) {
@@ -465,9 +473,10 @@ export function resolvePlayerCollisions() {
     }
   }
 
-  // Коллизия с каменной стеной горного хребта справа
-  const wallHit = resolveMountainWallCollision(player.x, player.z, pr + 0.5);
-  if (wallHit) {
+  // Точная 2-проходная коллизия с визуальной скалой горного хребта справа (с запасом под камеру)
+  for (let pass = 0; pass < 2; pass++) {
+    const wallHit = resolveMountainWallCollision(player.x, player.z, pr + 0.28);
+    if (!wallHit) break;
     player.x += wallHit.px;
     player.z += wallHit.pz;
   }
