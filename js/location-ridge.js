@@ -34,8 +34,14 @@ export const RIDGE_CONFIG = {
   // Плавный отступ от защищённых локаций
   SAFE_BLEND_WIDTH: 12.0,
 
-  // Плотность детализации (шаг в индексах roadSamples, 1 шаг = 2.5 м)
-  DETAIL_SAMPLE_STEP: 5      // Каждые 12.5 м (очень лёгкий бюджет инстансов)
+  // Плотность детализации справа (шаг в индексах roadSamples, 1 шаг = 2.5 м)
+  DETAIL_SAMPLE_STEP: 5,     // Каждые 12.5 м для каменной осыпи справа
+
+  // Настройки редкого забора вдоль левого обрыва
+  FENCE_GAP_MIN_SAMPLES: 24, // Мин. открытый промежуток между секциями (~60 м)
+  FENCE_GAP_MAX_SAMPLES: 36, // Макс. открытый промежуток между секциями (~90 м)
+  FENCE_POST_MIN_DIST: 3.6,  // Мин. шаг между столбами в секции (м)
+  FENCE_POST_MAX_DIST: 7.2   // Макс. длина пролёта между столбами (м)
 };
 
 const SDF_CELL = 36;
@@ -422,13 +428,11 @@ export function resolveMountainWallCollision(x, z, radius) {
     let nx, nz, depth;
 
     if (horiz > 0.06) {
-      // Точное направление спуска по плоскости треугольника (строго наружу от скалы)
       nx = surf.nx / horiz;
       nz = surf.nz / horiz;
       const slope = Math.max(0.28, horiz / Math.max(0.05, surf.ny));
       depth = Math.min(4.2, (surf.y - 0.03) / slope + 0.05);
     } else {
-      // Резервный вектор в сторону трассы, если точка каким-то образом попала на плоский верх хребта
       const info = getSignedRoadInfo(px, pz);
       if (!info) return;
       nx = -info.rx;
@@ -448,7 +452,6 @@ export function resolveMountainWallCollision(x, z, radius) {
     }
   }
 
-  // Проверяем центр + 8 точек по окружности коллайдера
   testProbe(x, z);
   for (let i = 0; i < PROBE_DIRS.length; i++) {
     testProbe(x + PROBE_DIRS[i][0] * radius, z + PROBE_DIRS[i][1] * radius);
@@ -498,16 +501,16 @@ function pushColoredTriangle(positions, colors, p0, p1, p2) {
       b = shade * 1.24;
     }
   } else {
-    // Левый скальный обрыв вниз в пропасть
+    // Левый скальный обрыв вниз в пропасть (чистая каменная кромка без снежных навалов)
     if (avgY < -44) {
       r = 0.055;
       g = 0.082;
       b = 0.135;
-    } else if (avgY > -3.5 && upN > 0.68) {
+    } else if (avgY > -3.0 && upN > 0.65) {
       const k = 0.82 + facet * 0.14;
-      r = 0.56 * k;
-      g = 0.65 * k;
-      b = 0.76 * k;
+      r = 0.42 * k;
+      g = 0.50 * k;
+      b = 0.60 * k;
     } else {
       const depthFade = Math.max(0.28, 1 - Math.abs(avgY) / 68.0);
       const shade = (0.16 + facet * 0.12) * depthFade;
@@ -521,32 +524,45 @@ function pushColoredTriangle(positions, colors, p0, p1, p2) {
   colors.push(r, g, b, r, g, b, r, g, b);
 }
 
+// Вспомогательный поиск точной точки на твёрдом плато у края левого обрыва
+function findLeftCliffSafePostPoint(sample, insetFromLip) {
+  for (let d = 44; d <= 96; d += 2) {
+    const px = sample.x - sample.rx * d;
+    const pz = sample.z - sample.rz * d;
+    const m = sampleTerrainMesh(px, pz);
+    if (m && m.y < -0.18) {
+      const bx = px + sample.rx * insetFromLip;
+      const bz = pz + sample.rz * insetFromLip;
+      const mB = sampleTerrainMesh(bx, bz);
+      if (mB && mB.y > -0.06 && getSafeZoneMargin(bx, bz) > 3.5) {
+        return { x: bx, z: bz };
+      }
+      return null;
+    }
+  }
+  return null;
+}
+
 // ==========================================
-// ЛЁГКАЯ ДЕТАЛИЗАЦИЯ ХРЕБТА И ОБРЫВА (ВСЕГО 5 INSTANCEDMESH DRAW CALL)
+// ЛЁГКАЯ ДЕТАЛИЗАЦИЯ ХРЕБТА И ОБРЫВА (4 INSTANCEDMESH DRAW CALL)
 // ==========================================
 function buildRidgeDetails() {
   const rng = mulberry32(8498);
   const boulders = [];      // Гранитные глыбы + мелкая осыпь у подножия правой стены
   const boulderSnows = [];  // Снежные шапки на крупных глыбах
-  const cornices = [];      // Снежные козырьки, свисающие с бровки левого обрыва
-  const barrierPosts = [];  // Покосившиеся старые бетонные/деревянные тумбы у обрыва
-  const barrierRails = [];  // Обрывки старых отбойников между тумбами
+  const fencePosts = [];    // Редкий деревянный забор вдоль левого обрыва (столбы)
+  const fenceRails = [];    // Горизонтальные перекладины редкого забора
 
+  // --- 1) СПРАВА: каменная осыпь и глыбы у подножия горы ---
   const step = RIDGE_CONFIG.DETAIL_SAMPLE_STEP;
-  let lastBarrierPt = null;
-  let lastBarrierCluster = -1;
-
   for (let i = 4; i < roadSamples.length - 4; i += step) {
     const s = roadSamples[i];
-
-    // --- 1) СПРАВА: поиск точного визуального подножия стены -> каменная осыпь и глыбы ---
     let footPt = null;
     for (let d = 44; d <= 96; d += 2) {
       const px = s.x + s.rx * d;
       const pz = s.z + s.rz * d;
       const m = sampleTerrainMesh(px, pz);
       if (m && m.y > 0.25) {
-        // Сдвигаем на 1.1..2.6 м на ровное плато прямо перед скалой
         const inset = 1.1 + rng() * 1.5;
         footPt = { x: px - s.rx * inset, z: pz - s.rz * inset };
         break;
@@ -572,10 +588,8 @@ function buildRidgeDetails() {
         rotZ
       });
 
-      // Физический коллайдер крупной глыбы
       addCircleCollider(footPt.x, footPt.z, Math.max(sx, sz) * 0.68);
 
-      // Дополнительный осколок осыпи рядом (в тот же draw call!)
       if (rng() < 0.65) {
         const subOff = 2.4 + rng() * 2.8;
         const subLat = (rng() - 0.5) * 4.5;
@@ -597,79 +611,102 @@ function buildRidgeDetails() {
         }
       }
     }
+  }
 
-    // --- 2) СЛЕВА: поиск точной визуальной бровки обрыва -> снежные козырьки и старые отбойники ---
-    let lipPt = null;
-    for (let d = 44; d <= 96; d += 2) {
-      const px = s.x - s.rx * d;
-      const pz = s.z - s.rz * d;
-      const m = sampleTerrainMesh(px, pz);
-      if (m && m.y < -0.22) {
-        lipPt = { x: px + s.rx * 0.8, z: pz + s.rz * 0.8 };
-        break;
-      }
-    }
+  // --- 2) СЛЕВА: редкий деревянный забор вдоль бровки обрыва (без снежных навалов) ---
+  const fenceRng = mulberry32(4198);
+  let idx = 10;
+  while (idx < roadSamples.length - 16) {
+    const targetPosts = 3 + Math.floor(fenceRng() * 3); // Короткая секция: 3..5 столбов
+    let placedInSec = 0;
+    let prevPt = null;
+    let scanIdx = idx;
 
-    if (lipPt && getSafeZoneMargin(lipPt.x, lipPt.z) > 3.0) {
-      // Снежный козырёк, слегка нависающий над краем пропасти
-      const cLen = 5.4 + rng() * 4.2;
-      const cWidth = 1.65 + rng() * 0.9;
-      const cHeight = 0.28 + rng() * 0.22;
-      cornices.push({
-        x: lipPt.x - s.rx * 0.35,
-        y: 0.08,
-        z: lipPt.z - s.rz * 0.35,
-        rotY: s.rotY + (rng() - 0.5) * 0.22,
-        tiltZ: 0.16 + rng() * 0.12, // Нависание вниз в сторону левого обрыва
-        sx: cWidth,
-        sy: cHeight,
-        sz: cLen
-      });
+    while (placedInSec < targetPosts && scanIdx < roadSamples.length - 4 && scanIdx - idx < 22) {
+      const pt = findLeftCliffSafePostPoint(roadSamples[scanIdx], 2.25);
+      if (pt) {
+        if (!prevPt) {
+          fencePosts.push({
+            x: pt.x,
+            z: pt.z,
+            rotY: roadSamples[scanIdx].rotY,
+            tiltX: (fenceRng() - 0.5) * 0.12,
+            tiltZ: (fenceRng() - 0.4) * 0.14
+          });
+          addCircleCollider(pt.x, pt.z, 0.24);
+          prevPt = pt;
+          placedInSec++;
+        } else {
+          const dx = pt.x - prevPt.x;
+          const dz = pt.z - prevPt.z;
+          const dist = Math.hypot(dx, dz);
 
-      // Разбитые секции старых отбойников и бетонных тумб (кластеры с проёмами)
-      const clusterId = Math.floor(i / (step * 5));
-      const posInCluster = Math.floor(i / step) % 5;
-      if (posInCluster < 3 && (clusterId % 2 === 0)) {
-        // Ставим отбойник в 1.8 м от самого края обрыва на твёрдом плато
-        const bx = lipPt.x + s.rx * 1.8;
-        const bz = lipPt.z + s.rz * 1.8;
-        const mB = sampleTerrainMesh(bx, bz);
-        if (mB && mB.y > -0.15) {
-          const tiltX = (rng() - 0.5) * 0.20;
-          const tiltZ = 0.04 + (rng() - 0.35) * 0.22; // Слегка покошены в сторону обрыва
-          barrierPosts.push({ x: bx, z: bz, rotY: s.rotY, tiltX, tiltZ });
-          addCircleCollider(bx, bz, 0.34);
-
-          // Соединяем ржавой/деревянной балкой с предыдущей тумбой того же кластера (если не сломана)
-          if (lastBarrierPt && lastBarrierCluster === clusterId && rng() < 0.72) {
-            const dx = bx - lastBarrierPt.x;
-            const dz = bz - lastBarrierPt.z;
-            const dist = Math.hypot(dx, dz);
-            if (dist > 3.0 && dist < 16.5) {
-              barrierRails.push({
-                x: (bx + lastBarrierPt.x) * 0.5,
-                y: 0.62 + (rng() - 0.5) * 0.08,
-                z: (bz + lastBarrierPt.z) * 0.5,
-                rotY: Math.atan2(-dx, -dz),
-                len: dist,
-                tiltX: (rng() - 0.5) * 0.08
+          if (dist >= RIDGE_CONFIG.FENCE_POST_MIN_DIST) {
+            if (dist <= RIDGE_CONFIG.FENCE_POST_MAX_DIST) {
+              fencePosts.push({
+                x: pt.x,
+                z: pt.z,
+                rotY: roadSamples[scanIdx].rotY,
+                tiltX: (fenceRng() - 0.5) * 0.12,
+                tiltZ: (fenceRng() - 0.4) * 0.14
               });
+              addCircleCollider(pt.x, pt.z, 0.24);
+
+              const midX = (pt.x + prevPt.x) * 0.5;
+              const midZ = (pt.z + prevPt.z) * 0.5;
+              const railYaw = Math.atan2(-dx, -dz);
+
+              // Верхняя перекладина (почти всегда целая)
+              const hasTop = fenceRng() < 0.90;
+              if (hasTop) {
+                fenceRails.push({
+                  x: midX,
+                  y: 0.90 + (fenceRng() - 0.5) * 0.05,
+                  z: midZ,
+                  rotY: railYaw,
+                  len: dist + 0.12,
+                  tiltX: (fenceRng() - 0.5) * 0.05
+                });
+              }
+
+              // Нижняя перекладина (иногда отсутствует или покошена для атмосферы)
+              const hasBot = fenceRng() < 0.80;
+              if (hasBot) {
+                fenceRails.push({
+                  x: midX,
+                  y: 0.48 + (fenceRng() - 0.5) * 0.06,
+                  z: midZ,
+                  rotY: railYaw,
+                  len: dist + 0.12,
+                  tiltX: (fenceRng() - 0.5) * 0.07
+                });
+              }
+
+              // Если пролёт целый — ставим лёгкий коллайдер по центру пролёта
+              if (hasTop && hasBot) {
+                addCircleCollider(midX, midZ, 0.28);
+              }
+
+              prevPt = pt;
+              placedInSec++;
+            } else {
+              // Слишком резкий изгиб — завершаем текущую короткую секцию
+              break;
             }
           }
-          lastBarrierPt = { x: bx, z: bz };
-          lastBarrierCluster = clusterId;
         }
-      } else {
-        lastBarrierPt = null;
       }
-    } else {
-      lastBarrierPt = null;
+      scanIdx += 1;
     }
+
+    // Большой открытый промежуток до следующей секции (60..90 м)
+    const gapRange = RIDGE_CONFIG.FENCE_GAP_MAX_SAMPLES - RIDGE_CONFIG.FENCE_GAP_MIN_SAMPLES;
+    idx = scanIdx + RIDGE_CONFIG.FENCE_GAP_MIN_SAMPLES + Math.floor(fenceRng() * (gapRange + 1));
   }
 
   const dummy = new THREE.Object3D();
 
-  // Draw Call #1: Гранитные глыбы и каменная осыпь
+  // Draw Call #1: Гранитные глыбы и каменная осыпь справа
   if (boulders.length > 0) {
     const rockIM = new THREE.InstancedMesh(
       new THREE.DodecahedronGeometry(1.0, 0),
@@ -677,17 +714,17 @@ function buildRidgeDetails() {
       boulders.length
     );
     rockIM.frustumCulled = false;
-    boulders.forEach((b, idx) => {
+    boulders.forEach((b, i) => {
       dummy.position.set(b.x, b.y, b.z);
       dummy.rotation.set(0, b.rotY, b.rotZ);
       dummy.scale.set(b.sx, b.sy, b.sz);
       dummy.updateMatrix();
-      rockIM.setMatrixAt(idx, dummy.matrix);
+      rockIM.setMatrixAt(i, dummy.matrix);
     });
     scene.add(rockIM);
   }
 
-  // Draw Call #2: Снежные шапки на крупных глыбах
+  // Draw Call #2: Снежные шапки на крупных глыбах справа
   if (boulderSnows.length > 0) {
     const snowCapIM = new THREE.InstancedMesh(
       new THREE.DodecahedronGeometry(0.95, 0),
@@ -695,71 +732,52 @@ function buildRidgeDetails() {
       boulderSnows.length
     );
     snowCapIM.frustumCulled = false;
-    boulderSnows.forEach((s, idx) => {
+    boulderSnows.forEach((s, i) => {
       dummy.position.set(s.x, s.y, s.z);
       dummy.rotation.set(0, s.rotY, s.rotZ);
       dummy.scale.set(s.sx, s.sy, s.sz);
       dummy.updateMatrix();
-      snowCapIM.setMatrixAt(idx, dummy.matrix);
+      snowCapIM.setMatrixAt(i, dummy.matrix);
     });
     scene.add(snowCapIM);
   }
 
-  // Draw Call #3: Снежные козырьки по краю обрыва
-  if (cornices.length > 0) {
-    const corniceIM = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(1.0, 1.0, 1.0),
-      new THREE.MeshLambertMaterial({ color: 0xd8e6f6, flatShading: true }),
-      cornices.length
+  // Draw Call #3: Деревянные столбы редкого забора у левого обрыва
+  if (fencePosts.length > 0) {
+    const fencePostIM = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.14, 1.18, 0.14),
+      new THREE.MeshLambertMaterial({ color: 0x453121, flatShading: true }),
+      fencePosts.length
     );
-    corniceIM.frustumCulled = false;
-    cornices.forEach((c, idx) => {
-      dummy.position.set(c.x, c.y, c.z);
-      dummy.rotation.order = 'YXZ';
-      dummy.rotation.set(0, c.rotY, c.tiltZ);
-      dummy.scale.set(c.sx, c.sy, c.sz);
-      dummy.updateMatrix();
-      corniceIM.setMatrixAt(idx, dummy.matrix);
-    });
-    scene.add(corniceIM);
-  }
-
-  // Draw Call #4: Покосившиеся старые бетонные тумбы/столбы вдоль обрыва
-  if (barrierPosts.length > 0) {
-    const postIM = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.32, 1.05, 0.32),
-      new THREE.MeshLambertMaterial({ color: 0x7a8594, flatShading: true }),
-      barrierPosts.length
-    );
-    postIM.frustumCulled = false;
-    barrierPosts.forEach((p, idx) => {
-      dummy.position.set(p.x, 0.46, p.z);
+    fencePostIM.frustumCulled = false;
+    fencePosts.forEach((p, i) => {
+      dummy.position.set(p.x, 0.56, p.z);
       dummy.rotation.order = 'YXZ';
       dummy.rotation.set(p.tiltX, p.rotY, p.tiltZ);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
-      postIM.setMatrixAt(idx, dummy.matrix);
+      fencePostIM.setMatrixAt(i, dummy.matrix);
     });
-    scene.add(postIM);
+    scene.add(fencePostIM);
   }
 
-  // Draw Call #5: Старые ржавые/выцветшие балки отбойников
-  if (barrierRails.length > 0) {
-    const railIM = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.12, 0.22, 1.0),
-      new THREE.MeshLambertMaterial({ color: 0x4b433d, flatShading: true }),
-      barrierRails.length
+  // Draw Call #4: Горизонтальные доски редкого забора у левого обрыва
+  if (fenceRails.length > 0) {
+    const fenceRailIM = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.06, 0.13, 1.0),
+      new THREE.MeshLambertMaterial({ color: 0x5c432f, flatShading: true }),
+      fenceRails.length
     );
-    railIM.frustumCulled = false;
-    barrierRails.forEach((r, idx) => {
+    fenceRailIM.frustumCulled = false;
+    fenceRails.forEach((r, i) => {
       dummy.position.set(r.x, r.y, r.z);
       dummy.rotation.order = 'YXZ';
       dummy.rotation.set(r.tiltX, r.rotY, 0);
       dummy.scale.set(1, 1, r.len);
       dummy.updateMatrix();
-      railIM.setMatrixAt(idx, dummy.matrix);
+      fenceRailIM.setMatrixAt(i, dummy.matrix);
     });
-    scene.add(railIM);
+    scene.add(fenceRailIM);
   }
 }
 
@@ -800,7 +818,6 @@ export function buildMountainRidgeAndCliff() {
 
       let vx = bx;
       let vz = bz;
-      // Смещаем вершины в зоне скал и обрыва, чтобы убрать регулярную сетку и дать ломаные грани
       if (baseInfo.dist > 46.0) {
         vx += (hash2(ix * 1.37, iz * 2.11) - 0.5) * jitterSpan;
         vz += (hash2(ix * 3.17 + 7.0, iz * 1.73 - 5.0) - 0.5) * jitterSpan;
@@ -811,7 +828,6 @@ export function buildMountainRidgeAndCliff() {
     }
   }
 
-  // Сохраняем сетку для точных коллизий и выборки высоты по реальным треугольникам
   meshGridVerts = gridVerts;
   meshMinX = minX;
   meshMinZ = minZ;
@@ -830,7 +846,6 @@ export function buildMountainRidgeAndCliff() {
       const d = gridVerts[(ix + 1) * nz + (iz + 1)];
       if (!a || !b || !c || !d) continue;
 
-      // Чередуем диагонали квада для более живой скальной триангуляции
       if (((ix + iz) & 1) === 0) {
         pushColoredTriangle(positions, colors, a, c, b);
         pushColoredTriangle(positions, colors, b, c, d);
@@ -864,6 +879,5 @@ export function buildMountainRidgeAndCliff() {
   abyssPlane.position.set(50, RIDGE_CONFIG.ABYSS_FLOOR_Y - 1.5, -680);
   scene.add(abyssPlane);
 
-  // Лёгкая детализация по точному визуальному контуру меша (осыпь, козырьки, старые отбойники)
   buildRidgeDetails();
 }
